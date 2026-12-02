@@ -1,12 +1,12 @@
 # Easy Cinema Board
 
-A movie-theater style poster board for Home Assistant. It's built for a wall display outside a media room or home theater: a lit marquee with your theater's name, a slideshow of movie posters from your own library, Coming Soon posters with release dates, and an instant switch to **Now Playing** when a movie, show or music starts.
+A movie-theater style poster board for Home Assistant. It's built for a wall display outside a media room or home theater: a lit marquee with your theater's name, a slideshow of movie posters from your own library, Coming Soon posters with release dates, an instant switch to **Now Playing** when a movie, show or music starts, and a live **Game Day** scoreboard when your team is on.
 
 ![Now Available](screenshot.jpg)
 
-| Coming Soon | Movie Now Playing | Music Now Playing |
-|---|---|---|
-| ![Coming Soon](screenshot-coming.jpg) | ![Movie Now Playing](screenshot-movie.jpg) | ![Music Now Playing](screenshot-music.jpg) |
+| Coming Soon | Movie Now Playing | Music Now Playing | Game Day |
+|---|---|---|---|
+| ![Coming Soon](screenshot-coming.jpg) | ![Movie Now Playing](screenshot-movie.jpg) | ![Music Now Playing](screenshot-music.jpg) | ![Game Day](screenshot-gameday.jpg) |
 
 ---
 
@@ -19,6 +19,16 @@ What that means for you:
 - **Provided as-is.** It works well in my house, but I can't promise it will work in yours.
 - **Support is limited.** I'll read issues when I can, but I can't fix every bug or build every feature request myself.
 - **Enhancements are welcome from the community.** If you can code and want to improve it, please open a pull request, or fork it and make it your own. That's the best way this card will get better.
+
+---
+
+## What's new in 1.1
+
+- **Game Day scoreboard:** when your team's game is live and the room's TV is on, the board becomes a live scoreboard: team logos, rankings and records, big scores, quarter and clock, who has the ball, down and distance, the last play, timeouts and a win-probability bar in the team colors. A **TOUCHDOWN!** (or FIELD GOAL!, GOAL!) flash in the scoring team's colors celebrates every score. Data comes from the [Team Tracker](https://github.com/vasqued2/ha-teamtracker) integration. See [Game Day](#game-day).
+- New **Game Day** marquee footer.
+- **Visual editor:** set everything up from dropdowns, text boxes and switches instead of YAML. The editor shows a small live preview of the board.
+- **Four new holiday footers** with their own artwork: New Year's, Valentine's Day, July 4th and Halloween, joining Thanksgiving and Christmas.
+- **Choose your holiday dates:** turn any holiday off or change when it shows, in the editor or with `holiday_options`.
 
 ---
 
@@ -38,14 +48,38 @@ What that means for you:
 - **Music** (any `media_player`, for example Music Assistant): big album art, song, artist, album and a progress bar
 - **PAUSED** badge when paused
 - Switches **instantly** with a fade. The card watches Home Assistant live, so there are no page reloads or browser restarts
-- Movies take priority over music. After music stops, the board waits 30 seconds (adjustable) before going back to the posters, so it doesn't flicker between songs
+- Priority: a movie first, then music, then Game Day, then the poster slideshow. After music stops, the board waits 30 seconds (adjustable) before going back to the posters, so it doesn't flicker between songs
+
+**Game Day** (optional, needs Team Tracker)
+
+- Takes over while your team's game is **live** and the TV in the room is on, then shows the **final score** for 10 minutes (adjustable)
+- Scoreboard with logos, rankings, records, scores, quarter and clock, possession, down and distance, last play, timeouts and win probability
+- Score celebration flash: Touchdown, Field Goal, Safety, Goal
+- Works for any sport Team Tracker covers; football gets the most detail
 
 **The marquee**
 
 - The header and footers are **drawn by the card** from your theater name: a lit marquee with bulbs, gold lettering and water flourishes. No image files needed
 - `theater_name: "Center Creek Cinema"` puts the last word on the big gold line and the rest above it
-- **Holiday footers** (on by default): *Happy Thanksgiving* with turkeys during US Thanksgiving week (Nov 22 through Thanksgiving Day), *Merry Christmas* with the Star of Bethlehem and presents from Dec 15 to Dec 26
+- **Holiday footers** (on by default), each with its own artwork, shown on Now Available slides:
+
+  | Holiday | Artwork | Default dates |
+  |---|---|---|
+  | Happy New Year | Fireworks and champagne | Dec 27 – Jan 1 |
+  | Happy Valentine's Day | Hearts | Feb 7 – Feb 14 |
+  | Happy 4th of July | Flag and fireworks | Jul 1 – Jul 4 |
+  | Happy Halloween | Jack-o'-lantern, moon and bats | Oct 24 – Oct 31 |
+  | Happy Thanksgiving | Turkeys | Nov 22 – Thanksgiving Day |
+  | Merry Christmas | Star of Bethlehem and presents | Dec 15 – Dec 26 |
+
+  Turn any of them off or change their dates in the editor (**Holiday footers → Holidays and dates**) or with `holiday_options`
 - Prefer your own artwork? Use `header_image` and `footer_images`
+
+**Easy setup**
+
+- **Visual editor:** pick your players and feed sensor from dropdowns, type your theater name, flip switches. No YAML needed (it still works if you prefer it)
+- Added from the card picker, the board starts with your first Plex player and Music Assistant speaker already filled in
+- The editor warns you if the poster feed sensor is missing or empty
 
 **Made for wall displays**
 
@@ -64,6 +98,7 @@ What that means for you:
 | The **feed** in [`cinema-board-feed.yaml`](cinema-board-feed.yaml) (a REST command plus a template sensor) | The poster slideshow. Setup takes about five minutes |
 | A `media_player` for movies/TV (for example the **Plex** integration) | Movie Now Playing. Optional |
 | A `media_player` for music (for example **Music Assistant**) | Music Now Playing. Optional |
+| [**Team Tracker**](https://github.com/vasqued2/ha-teamtracker) (HACS) with a sensor for each team | Game Day. Optional |
 | Internet access on the display | Poster images (TMDB) and the marquee fonts (Google Fonts) |
 
 ---
@@ -80,7 +115,7 @@ What that means for you:
 ### Manual
 
 1. Download `easy-cinema-board.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/easy-cinema-board.js?v=1.0.0` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/easy-cinema-board.js?v=1.1.0` as a **JavaScript module**.
 3. Refresh your browser (Ctrl+Shift+R).
 
 ---
@@ -110,7 +145,15 @@ The board is meant to fill a screen by itself. The simplest setup is a separate 
 
 1. **Settings → Dashboards → Add dashboard → New dashboard from scratch**, for example "Cinema Board".
 2. Open it, edit, and change the view type to **Panel (single card)**.
-3. Add a **Manual** card with:
+3. Click **Add card**, search for **Easy Cinema Board**, and fill in the visual editor:
+   - **Theater name:** the small top line and the big gold word
+   - **Now Playing:** your movie/TV players (for example Plex) and your music players (for example Music Assistant)
+   - **Game Day:** pick your Team Tracker sensors and the TV in the room (optional, see [Game Day](#game-day))
+   - **Poster slideshow, Holiday footers, Display, Wording, Custom artwork:** optional, open them only if you want to change something
+
+   The editor shows a small preview of the board. On the dashboard itself the board fills the screen.
+
+Prefer YAML? A **Manual** card works too:
 
 ```yaml
 type: custom:easy-cinema-board
@@ -126,6 +169,8 @@ Point your wall display at the dashboard, for example `http://homeassistant.loca
 ---
 
 ## Configuration
+
+Everything below can be set in the visual editor. Options left at their default are kept out of the YAML, so the saved config stays short.
 
 Minimal:
 
@@ -147,7 +192,13 @@ music_entity:                              # one player, or a list
 slide_seconds: 20
 music_grace_seconds: 30
 rotate: true                               # portrait monitor on a landscape streaming box
+games:                                     # Team Tracker sensors (optional)
+  - sensor.ncaaf_my_team
+game_watch_entity: media_player.media_room_tv
 holidays: true
+holiday_options:                           # only list what you change
+  halloween: { start: "10-01" }            # all of October
+  valentines: { show: false }
 show_recent: true
 show_coming: true
 labels:                                    # change any wording
@@ -164,13 +215,43 @@ labels:                                    # change any wording
 | `slide_seconds` | number | `20` | Seconds per poster. |
 | `music_grace_seconds` | number | `30` | How long the music screen stays after music stops, so the board doesn't jump back to posters between songs. |
 | `rotate` | boolean | `false` | Rotate the board 90°, for a portrait monitor driven by a landscape device (a streaming stick or TV box). |
-| `holidays` | boolean | `true` | Thanksgiving and Christmas footers on Now Available slides during the holiday dates. |
+| `holidays` | boolean | `true` | Holiday footers on Now Available slides during each holiday's dates. `false` turns them all off. |
+| `holiday_options` | map | none | Per holiday (`new_year`, `valentines`, `july4`, `halloween`, `thanksgiving`, `christmas`): `show: false` to turn it off, and `start` / `end` as `"MM-DD"` to change its dates (every year). Ranges can cross New Year, e.g. `start: "12-27"`, `end: "01-01"`. Leave Thanksgiving's `end` empty to end on Thanksgiving Day. If dates overlap, Christmas wins, then New Year's, Thanksgiving, Halloween, July 4th, Valentine's. |
 | `show_recent` | boolean | `true` | Include Just Added slides. |
 | `show_coming` | boolean | `true` | Include Coming Soon slides. |
-| `labels` | map | see below | Change any of the words: `now_available`, `just_added`, `coming_soon`, `now_playing`, `thanksgiving`, `christmas`, `in_theaters`, `on_digital`, `on_disc`, `paused`, `music`, `waiting`. |
+| `games` | string or list | none | Team Tracker sensor(s) for Game Day. |
+| `game_watch_entity` | string | none | Media player that must be playing or paused for Game Day to take over (the TV in the room). Without it, Game Day shows whenever the game is live. |
+| `game_final_minutes` | number | `10` | Minutes to show the final score after the game ends (0 to skip). |
+| `game_flash` | boolean | `true` | Touchdown / Goal celebration when your team or the opponent scores. |
+| `game_demo` | boolean | `false` | Show the Game Day screen right now, using the first `games` sensor's current data. Handy for checking the look before game time; turn it off afterwards. |
+| `labels` | map | see below | Change any of the words: `now_available`, `just_added`, `coming_soon`, `now_playing`, `new_year`, `valentines`, `july4`, `halloween`, `thanksgiving`, `christmas`, `in_theaters`, `on_digital`, `on_disc`, `paused`, `music`, `waiting`, `game_day`, `final`, `touchdown`, `field_goal`, `safety`, `extra_point`, `goal`, `score`, `win_probability`. |
 | `header_image` | string | none | Use your own header image (2160 × 300 works best) instead of the drawn marquee. |
-| `footer_images` | map | none | Use your own footer images, by kind: `available`, `recent`, `coming`, `playing`, `thanksgiving`, `christmas`. |
+| `footer_images` | map | none | Use your own footer images, by kind: `available`, `recent`, `coming`, `playing`, `game`, `new_year`, `valentines`, `july4`, `halloween`, `thanksgiving`, `christmas`. |
 | `load_fonts` | boolean | `true` | Load the marquee fonts (Limelight, Anton, Oswald) from Google Fonts. Set to `false` if you provide them yourself. |
+
+---
+
+## Game Day
+
+Game Day turns the board into a live scoreboard while your team plays and the game is on in the room.
+
+1. Install [Team Tracker](https://github.com/vasqued2/ha-teamtracker) from HACS / Marketplace and add a sensor for each team you follow, for example `sensor.ncaaf_my_team`.
+2. In the card's visual editor, open **Game Day**, pick your team sensors under **Teams to follow**, and pick the TV in the room under **Only when this TV is on**. Or in YAML:
+
+```yaml
+type: custom:easy-cinema-board
+theater_name: My Cinema
+games:
+  - sensor.ncaaf_my_team
+  - sensor.nfl_my_other_team
+game_watch_entity: media_player.media_room_tv
+```
+
+**When it shows:** one of the `games` sensors is live (`IN`) **and** the `game_watch_entity` is playing or paused, and no movie or music is playing on the board's players. After the game it shows the final score for `game_final_minutes`, then goes back to the posters.
+
+**Check the look before game time:** switch on **Demo: show the scoreboard now** in the editor (or add `game_demo: true`), look at the board, then switch it off. Before kickoff the demo shows the scheduled time with 0–0.
+
+The screenshot uses made-up teams.
 
 ---
 
@@ -190,8 +271,9 @@ footer_images:
   recent: /local/cinema/footer-justadded.png         # Just Added
   coming: /local/cinema/footer-comingsoon.png        # Coming Soon
   playing: /local/cinema/footer-nowplaying.png       # Now Playing (movies and music)
-  thanksgiving: /local/cinema/footer-thanksgiving.png
-  christmas: /local/cinema/footer-christmas.png
+  game: /local/cinema/footer-gameday.png             # Game Day
+  halloween: /local/cinema/footer-halloween.png       # any holiday: new_year, valentines, july4,
+  christmas: /local/cinema/footer-christmas.png       #   halloween, thanksgiving, christmas
 ```
 
 - **Only list what you want to replace.** Anything you leave out is still drawn by the card, so a custom header with the drawn footers works fine.
@@ -219,9 +301,10 @@ My setup, for reference: a 32" monitor mounted in portrait outside the media roo
 
 - **Movies only for the slideshow.** The feed reads Radarr, so TV shows don't appear in the slideshow (they do appear in Now Playing). A Sonarr feed would be a welcome contribution.
 - **Now Playing artwork comes from your media player.** Plex sends the movie poster (or the show poster for episodes). Other players may send a wide still image instead, which gets cropped to fit.
-- **Holiday dates are US-based** (Thanksgiving week and Dec 15 to 26). Turn them off with `holidays: false`.
+- **The built-in holidays are US-based.** Change their dates or turn any of them off in the editor, or turn them all off with `holidays: false`.
 - **Internet needed on the display** for TMDB poster images and the Google fonts.
 - **Coming Soon depends on Radarr's calendar**, so only movies you've added (monitored) to Radarr show up.
+- **Game Day scores follow Team Tracker's update rate** (ESPN data, typically every few seconds to a minute), so the board can be a little behind or ahead of your TV broadcast.
 
 ---
 
