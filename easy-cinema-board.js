@@ -7,7 +7,7 @@
  * The marquee header and footers are drawn by the card from your theater name.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const ECB_VERSION = '1.1.0';
+const ECB_VERSION = '1.1.1';
 
 (() => {
   if (customElements.get('easy-cinema-board')) return;
@@ -154,7 +154,7 @@ const ECB_VERSION = '1.1.0';
 
   const CSS = `
     :host{display:block}
-    :host(.pv) .ov{position:relative;inset:auto;z-index:auto;width:100%;max-width:440px;margin:0 auto;aspect-ratio:9/16;container-type:size;border-radius:12px}
+    :host(.pv) .ov{position:relative;inset:auto;z-index:auto;width:100%;max-width:360px;margin:0 auto;aspect-ratio:9/16;container-type:size;border-radius:12px}
     :host(.pv) .fr,:host(.pv) .fr.rot,:host(.pv) .fr.land{position:absolute;inset:0;left:0;width:100%;height:100%;transform:none;--u:1cqw}
     .ov{position:fixed;inset:0;background:#000;z-index:10;overflow:hidden}
     .fr{position:absolute;top:0;left:0;width:100vw;height:100vh;--u:1vw;overflow:hidden;background:#05070d}
@@ -260,8 +260,28 @@ const ECB_VERSION = '1.1.0';
 
     /* HA sets preview = true in the card editor and card picker. There the board is drawn
      * as a small portrait thumbnail inside the dialog instead of covering the whole screen. */
-    set preview(v) { this._preview = !!v; this.classList.toggle('pv', this._preview); if (this._e) this._sizeCheck(); }
+    set preview(v) { this._preview = !!v; this._applySmall(); }
     get preview() { return !!this._preview; }
+
+    /* While the dashboard is in edit mode the board also shrinks to the small preview,
+     * so the edit buttons aren't hidden behind the full-screen board. */
+    _editCheck() {
+      let ed = false;
+      try {
+        ed = new URLSearchParams(window.location.search).get('edit') === '1';
+        if (!ed) {
+          const main = document.querySelector('home-assistant')?.shadowRoot?.querySelector('home-assistant-main')?.shadowRoot;
+          const root = main?.querySelector('ha-panel-lovelace')?.shadowRoot?.querySelector('hui-root');
+          ed = !!(root && root.lovelace && root.lovelace.editMode);
+        }
+      } catch (e) { ed = false; }
+      if (ed !== !!this._editing) { this._editing = ed; this._applySmall(); }
+    }
+
+    _applySmall() {
+      this.classList.toggle('pv', !!(this._preview || this._editing));
+      if (this._e) this._sizeCheck();
+    }
 
     setConfig(c) {
       if (!c) throw new Error('Invalid configuration');
@@ -283,6 +303,7 @@ const ECB_VERSION = '1.1.0';
 
     set hass(h) {
       this._h = h;
+      this._editCheck();
       if (!this._built) this._build();
       this._update();
     }
@@ -338,7 +359,7 @@ const ECB_VERSION = '1.1.0';
 
     // letterbox the 9:16 column on screens that are wider than portrait
     _sizeCheck() {
-      if (this._preview) { this._e.fr.classList.remove('land'); return; }
+      if (this._preview || this._editing) { this._e.fr.classList.remove('land'); return; }
       const w = window.innerWidth, h = window.innerHeight;
       const pw = this._c.rotate ? h : w, ph = this._c.rotate ? w : h;
       this._e.fr.classList.toggle('land', pw / ph > 9 / 16);
@@ -638,6 +659,7 @@ const ECB_VERSION = '1.1.0';
     }
 
     _tick() {
+      this._editCheck();
       if (!this._e || !this._h) return;
       const mode = this._decide();
       if (mode !== this._mode) { this._setMode(mode); if (mode === 'movie') this._renderMovie(); if (mode === 'music') this._renderMusic(); if (mode === 'game') this._renderGame(); }
@@ -648,6 +670,8 @@ const ECB_VERSION = '1.1.0';
     connectedCallback() {
       if (!this._iv) this._iv = setInterval(() => this._tick(), 1000);
       if (!this._rs) { this._rs = () => this._e && this._sizeCheck(); window.addEventListener('resize', this._rs); }
+      if (!this._lc) { this._lc = () => this._editCheck(); window.addEventListener('location-changed', this._lc); window.addEventListener('popstate', this._lc); }
+      this._editCheck();
       if (this._built && this._mode === 'slides' && !this._timer) this._next();
     }
 
@@ -655,6 +679,7 @@ const ECB_VERSION = '1.1.0';
       clearInterval(this._iv); this._iv = null;
       clearTimeout(this._timer); this._timer = null;
       if (this._rs) { window.removeEventListener('resize', this._rs); this._rs = null; }
+      if (this._lc) { window.removeEventListener('location-changed', this._lc); window.removeEventListener('popstate', this._lc); this._lc = null; }
     }
 
     getCardSize() { return 12; }
