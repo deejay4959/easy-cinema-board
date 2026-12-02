@@ -115,7 +115,7 @@ What that means for you:
 ### Manual
 
 1. Download `easy-cinema-board.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/easy-cinema-board.js?v=1.1.0` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/easy-cinema-board.js?v=1.1.1` as a **JavaScript module**.
 3. Refresh your browser (Ctrl+Shift+R).
 
 ---
@@ -152,6 +152,8 @@ The board is meant to fill a screen by itself. The simplest setup is a separate 
    - **Poster slideshow, Holiday footers, Display, Wording, Custom artwork:** optional, open them only if you want to change something
 
    The editor shows a small preview of the board. On the dashboard itself the board fills the screen.
+
+   **Editing later:** open the board's dashboard and turn on edit mode (the pencil, or add `?edit=1` to the address). While editing, the board shrinks to a small preview so you can reach its Edit button. If Kiosk Mode hides the top bar, add `?disable_km&edit=1` to the address instead.
 
 Prefer YAML? A **Manual** card works too:
 
