@@ -1,0 +1,133 @@
+# ---------------------------------------------------------------------------
+# Easy Cinema Board feed: Plex (+ Radarr for Coming Soon)
+#
+# Creates sensor.cinema_board_feed with the three lists the card shows:
+#   available - 60 random movies from your Plex movie library (a fresh mix every refresh)
+#   recent    - your 12 newest Plex movies (Just Added)
+#   coming    - monitored movies you don't have yet, next 180 days (Coming Soon, from Radarr)
+#
+# Posters come from Plex through Home Assistant's Plex integration, so your Plex token
+# never leaves Home Assistant: the sensor only holds titles, years, dates and Plex ids.
+#
+# USE THIS FILE INSTEAD OF cinema-board-feed.yaml (not both: they create the same sensor).
+#
+# REQUIREMENTS
+#   - The Plex integration set up in Home Assistant (it serves the posters)
+#   - Easy Cinema Board 1.2.0 or newer
+#
+# SETUP
+# 1) secrets.yaml - your Plex token (and, for Coming Soon, your Radarr API key):
+#      plex_token: PASTE_YOUR_PLEX_TOKEN_HERE
+#      radarr_api_key: PASTE_YOUR_RADARR_API_KEY_HERE
+#    If your token already has another name in secrets.yaml, change "plex_token" below to match.
+#
+# 2) Change PLEX_URL below to your Plex server address. The easiest way to get one that works
+#    from Home Assistant: Settings > Devices & services > Plex - the address shown there.
+#    For example http://192.168.1.50:32400
+#
+# 3) Change PLEX_LIBRARY_ID (in the actions below) to your movie library's number.
+#    In Plex Web, open the library: the address ends in ...source=NUMBER. Often it's 1.
+#
+# 4) Coming Soon (optional): change RADARR_HOST:7878 to your Radarr address.
+#    No Radarr? Delete the radarr_calendar rest_command, its action, and the "coming"
+#    attribute; the card simply skips Coming Soon.
+#
+# 5) Add this file to Home Assistant as a package (/config/packages/) or paste it into
+#    configuration.yaml (merge with any existing rest_command: / template: sections).
+#
+# 6) Developer Tools > YAML > Check configuration, then restart Home Assistant.
+#    To refresh on demand later: Developer Tools > Events > fire "cinema_board_refresh".
+# ---------------------------------------------------------------------------
+
+rest_command:
+  plex_movies:
+    url: "PLEX_URL/library/sections/{{ section }}/all?type=1&sort={{ sort }}&X-Plex-Container-Start=0&X-Plex-Container-Size={{ size }}"
+    method: get
+    headers:
+      X-Plex-Token: !secret plex_token
+      Accept: application/json
+    timeout: 60
+  plex_identity:
+    url: "PLEX_URL/identity"
+    method: get
+    headers:
+      Accept: application/json
+    timeout: 20
+  radarr_calendar:
+    url: "http://RADARR_HOST:7878/api/v3/calendar?start={{ start }}&end={{ end }}"
+    method: get
+    headers:
+      X-Api-Key: !secret radarr_api_key
+    timeout: 30
+
+template:
+  - triggers:
+      - trigger: time_pattern
+        hours: "/2"
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: cinema_board_refresh
+    actions:
+      - action: rest_command.plex_movies
+        data:
+          section: PLEX_LIBRARY_ID
+          sort: random
+          size: 60
+        response_variable: lib
+        continue_on_error: true
+      - action: rest_command.plex_movies
+        data:
+          section: PLEX_LIBRARY_ID
+          sort: "addedAt:desc"
+          size: 12
+        response_variable: rec
+        continue_on_error: true
+      - action: rest_command.plex_identity
+        response_variable: ident
+        continue_on_error: true
+      - action: rest_command.radarr_calendar
+        data:
+          start: "{{ now().strftime('%Y-%m-%d') }}"
+          end: "{{ (now() + timedelta(days=180)).strftime('%Y-%m-%d') }}"
+        response_variable: cal
+        continue_on_error: true
+    sensor:
+      - name: Cinema Board Feed
+        unique_id: cinema_board_feed
+        icon: mdi:filmstrip-box-multiple
+        device_class: timestamp
+        state: "{{ now().isoformat() }}"
+        attributes:
+          # Plex server id, used by the card to fetch posters through Home Assistant
+          server: >-
+            {%- if ident is defined and ident.status == 200 -%}{{ ident.content.MediaContainer.machineIdentifier }}
+            {%- else -%}{{ this.attributes.server | default('') }}{%- endif -%}
+          # 60 random movies from Plex (Now Available)
+          available: >-
+            {%- if lib is defined and lib.status == 200 -%}
+            {%- set ns = namespace(out=[]) -%}
+            {%- for m in lib.content.MediaContainer.Metadata | default([]) if m.thumb is defined -%}
+            {%- set ns.out = ns.out + [{'t': m.title, 'y': m.year | default(''), 'r': m.ratingKey}] -%}
+            {%- endfor -%}
+            {{ ns.out }}
+            {%- else -%}{{ this.attributes.available | default([]) }}{%- endif -%}
+          # 12 newest movies in Plex (Just Added)
+          recent: >-
+            {%- if rec is defined and rec.status == 200 -%}
+            {%- set ns = namespace(out=[]) -%}
+            {%- for m in rec.content.MediaContainer.Metadata | default([]) if m.thumb is defined -%}
+            {%- set ns.out = ns.out + [{'t': m.title, 'y': m.year | default(''), 'r': m.ratingKey, 'a': (m.addedAt | timestamp_custom('%Y-%m-%d'))}] -%}
+            {%- endfor -%}
+            {{ ns.out }}
+            {%- else -%}{{ this.attributes.recent | default([]) }}{%- endif -%}
+          # Monitored movies you don't have yet, next 180 days (Coming Soon, from Radarr)
+          coming: >-
+            {%- set ns = namespace(com=[]) -%}
+            {%- if cal is defined and cal.status == 200 -%}
+            {%- for m in cal.content if not m.hasFile -%}
+            {%- set p = (m.images | default([]) | selectattr('coverType','eq','poster') | selectattr('remoteUrl','defined') | map(attribute='remoteUrl') | list + [''])[0] -%}
+            {%- if p -%}{%- set ns.com = ns.com + [{'t': m.title, 'y': m.year, 'p': p | replace('/original/','/w780/'), 'c': (m.inCinemas | default(''))[:10], 'd': (m.digitalRelease | default(''))[:10], 'h': (m.physicalRelease | default(''))[:10]}] -%}{%- endif -%}
+            {%- endfor -%}
+            {{ ns.com }}
+            {%- else -%}{{ this.attributes.coming | default([]) }}{%- endif -%}

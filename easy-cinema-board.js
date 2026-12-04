@@ -1,13 +1,13 @@
 /* Easy Cinema Board — custom:easy-cinema-board
  * A movie-theater style poster board for Home Assistant dashboards and wall displays.
- *   - Poster slideshow: Now Available / Just Added / Coming Soon (from a Radarr feed sensor)
+ *   - Poster slideshow: Now Available / Just Added / Coming Soon (from a feed sensor: Plex and/or Radarr)
  *   - Movie / TV Now Playing (any media_player, e.g. Plex)
  *   - Music Now Playing (any media_player, e.g. Music Assistant)
  *   - Game Day live scoreboard (Team Tracker sensors) while a game is on in the room
  * The marquee header and footers are drawn by the card from your theater name.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const ECB_VERSION = '1.1.1';
+const ECB_VERSION = '1.2.0';
 
 (() => {
   if (customElements.get('easy-cinema-board')) return;
@@ -520,6 +520,7 @@ const ECB_VERSION = '1.1.1';
     _feed() {
       const f = this._st(this._c.feed);
       const a = (f && f.attributes) || {};
+      this._srv = a.server || this._srv || '';
       return {
         avail: Array.isArray(a.available) ? a.available : [],
         recent: this._c.show_recent && Array.isArray(a.recent) ? a.recent : [],
@@ -541,7 +542,7 @@ const ECB_VERSION = '1.1.1';
       // small libraries: make sure Just Added and Coming Soon still get a turn
       if (R.length && ri === 0) R.forEach((x) => out.push(x));
       if (C.length && ci === 0) C.forEach((x) => out.push(x));
-      this._list = out.filter((x) => x && x.p); this._i = -1;
+      this._list = out.filter((x) => x && (x.p || x.r)); this._i = -1;
     }
 
     _next() {
@@ -555,7 +556,22 @@ const ECB_VERSION = '1.1.1';
       const pre = new Image();
       pre.onload = () => { this._fails = 0; if (this._mode === 'slides') this._show(it); };
       pre.onerror = () => { this._fails++; this._timer = setTimeout(() => this._next(), this._fails > 5 ? 10000 : 300); };
-      pre.src = it.p;
+      this._poster(it).then((u) => { if (!u) { pre.onerror(); return; } it.u = u; pre.src = u; });
+    }
+
+    /* Poster address for a slide. Radarr items carry a public TMDB link (p). Plex items carry
+     * only their Plex id (r): the poster comes through Home Assistant's Plex image relay, with a
+     * signed link, so the Plex token never leaves Home Assistant. */
+    _poster(it) {
+      if (it.p) return Promise.resolve(it.p);
+      if (!it.r || !this._srv || !this._h || !this._h.callWS) return Promise.resolve('');
+      const path = '/api/plex_image_proxy/' + encodeURIComponent(this._srv) + '/' + encodeURIComponent(it.r);
+      this._sig = this._sig || {};
+      const c = this._sig[path];
+      if (c && c.until > Date.now()) return Promise.resolve(c.url);
+      return this._h.callWS({ type: 'auth/sign_path', path, expires: 86400 })
+        .then((r) => { this._sig[path] = { url: r.path, until: Date.now() + 20 * 3600 * 1000 }; return r.path; })
+        .catch(() => '');
     }
 
     _show(it) {
@@ -563,7 +579,7 @@ const ECB_VERSION = '1.1.1';
       this._cur = it;
       e.sSlides.classList.remove('none');
       const n = 1 - this._pi;
-      e.pimgs[n].src = it.p;
+      e.pimgs[n].src = it.u || it.p;
       e.pimgs[n].classList.add('on');
       e.pimgs[this._pi].classList.remove('on');
       this._pi = n;
@@ -585,7 +601,7 @@ const ECB_VERSION = '1.1.1';
       const it = this._cur; if (!it) return;
       const e = this._e;
       if (it.k === 'coming') { e.band.textContent = this._comingCaption(it); e.band.classList.add('on'); } else e.band.classList.remove('on');
-      this._bg(it.p);
+      this._bg(it.u || it.p);
       this._footer(it.k === 'available' ? this._availKind() : it.k);
     }
 
@@ -719,7 +735,7 @@ const ECB_VERSION = '1.1.1';
     movie_entity: 'Shown when one of these is playing or paused, for example your Plex players. Movies win over music.',
     music_entity: 'Shown when no movie is playing, for example your Music Assistant speakers.',
     music_grace_seconds: 'So the board doesn’t jump back to posters between songs.',
-    feed: 'Created by cinema-board-feed.yaml (Radarr). See the README.',
+    feed: 'Created by cinema-board-feed-plex.yaml (Plex) or cinema-board-feed.yaml (Radarr). See the README.',
     games: 'Game Day takes over while one of these teams is playing live. Needs the Team Tracker integration.',
     game_watch_entity: 'The TV in the room. Leave empty to show Game Day whenever the game is live.',
     game_final_minutes: '0 goes straight back to the posters when the game ends.',
@@ -865,8 +881,8 @@ const ECB_VERSION = '1.1.1';
       if (!n || !H) return;
       const id = this._config.feed || ED_DEFAULTS.feed, s = H.states[id];
       let msg = '';
-      if (!s) msg = `<b>Poster feed not found</b> (${esc(id)}). The board needs it for the poster slideshow. Add <b>cinema-board-feed.yaml</b> from the README (about five minutes), restart Home Assistant, then pick the sensor below. Now Playing works without it.`;
-      else if (!(s.attributes.available || []).length) msg = `<b>The poster feed has no movies yet</b> (${esc(id)}). Check the Radarr address and API key in cinema-board-feed.yaml, or fire the <b>cinema_board_refresh</b> event in Developer Tools.`;
+      if (!s) msg = `<b>Poster feed not found</b> (${esc(id)}). The board needs it for the poster slideshow. Add <b>cinema-board-feed-plex.yaml</b> (Plex) or <b>cinema-board-feed.yaml</b> (Radarr) from the README (about five minutes), restart Home Assistant, then pick the sensor below. Now Playing works without it.`;
+      else if (!(s.attributes.available || []).length) msg = `<b>The poster feed has no movies yet</b> (${esc(id)}). Check the addresses and keys in your feed file, or fire the <b>cinema_board_refresh</b> event in Developer Tools.`;
       if (this._config.game_demo) msg += (msg ? '<br><br>' : '') + '<b>Game Day demo is on.</b> The board shows the scoreboard instead of posters until you turn it off.';
       const bad = [];
       Object.entries(this._config.holiday_options || {}).forEach(([k, o]) => {
