@@ -22,6 +22,12 @@ What that means for you:
 
 ---
 
+## What's new in 1.3
+
+- **Streaming apps in Now Playing:** when a streaming app such as **YouTube TV** reports what's playing, the board shows it with the real poster, looked up on [TMDB](https://www.themoviedb.org/) by title. Works for movies and shows; live events without a poster get their title in big marquee letters. Add your TV's Cast (or Apple TV) player and a free TMDB API key. See [Streaming apps](#optional-streaming-apps-youtube-tv-netflix-and-more).
+- **Game Day beats streaming:** when one of your teams is live and you're watching the game on a streaming player, the scoreboard takes over instead of the Now Playing screen. Game Day reads the program title, so switching to something else mid-game shows that program instead.
+- Live TV no longer shows a progress bar (YouTube TV reports a many-hour window instead of the show's length).
+
 ## What's new in 1.2
 
 - **Plex poster feed:** the slideshow can now come straight from your **Plex** movie library instead of Radarr, so every movie in Plex shows up, including ones Radarr doesn't manage (rips, older collections). Posters are your Plex posters, and Just Added follows Plex's Recently Added. Your Plex token stays in Home Assistant: posters are fetched through Home Assistant's Plex integration. Radarr becomes optional (it still provides Coming Soon if you have it). See [Step 1](#step-1-the-poster-feed).
@@ -49,10 +55,11 @@ What that means for you:
 **Now Playing**
 
 - **Movies and TV** (any `media_player`, for example Plex): the poster fills the board, with a slim progress strip and, for shows, the season and episode (*S2 · E1 · Episode title*)
+- **Streaming apps** (for example YouTube TV on a Chromecast / Google TV): the poster is looked up on TMDB by title, with the app's name on the strip
 - **Music** (any `media_player`, for example Music Assistant): big album art, song, artist, album and a progress bar
 - **PAUSED** badge when paused
 - Switches **instantly** with a fade. The card watches Home Assistant live, so there are no page reloads or browser restarts
-- Priority: a movie first, then music, then Game Day, then the poster slideshow. After music stops, the board waits 30 seconds (adjustable) before going back to the posters, so it doesn't flicker between songs
+- Priority: a Plex (or Jellyfin, Emby, Kodi) movie first, then Game Day if your team is live, then a streaming app, then music, then the poster slideshow. After music stops, the board waits 30 seconds (adjustable) before going back to the posters, so it doesn't flicker between songs
 
 **Game Day** (optional, needs Team Tracker)
 
@@ -120,7 +127,7 @@ What that means for you:
 ### Manual
 
 1. Download `easy-cinema-board.js` and copy it to `/config/www/`.
-2. Go to **Settings → Dashboards → Resources** and add `/local/easy-cinema-board.js?v=1.2.0` as a **JavaScript module**.
+2. Go to **Settings → Dashboards → Resources** and add `/local/easy-cinema-board.js?v=1.3.0` as a **JavaScript module**.
 3. Refresh your browser (Ctrl+Shift+R).
 
 ---
@@ -197,6 +204,34 @@ movie_entity: media_player.plex_living_room_tv
 music_entity: media_player.media_room
 ```
 
+### Optional: streaming apps (YouTube TV, Netflix and more)
+
+The board can also show what a streaming app is playing, with the real poster from TMDB.
+
+1. Get a free **TMDB API key**: make an account at [themoviedb.org](https://www.themoviedb.org/), then go to **Settings → API** and request a key. Either the short **API Key** or the long **API Read Access Token** works.
+2. In the card's visual editor, open **Now Playing**:
+   - Under **Movie / TV players**, add your TV's **Cast** player (Google Cast integration) or **Apple TV** player, next to your Plex player.
+   - Paste the key into **TMDB API key**.
+
+```yaml
+movie_entity:
+  - media_player.plex_media_room   # Plex player (sends its own posters)
+  - media_player.media_room_tv     # the TV's Cast player
+tmdb_api_key: your-tmdb-key
+```
+
+**It only works when the app tells Home Assistant what's playing.** The board takes over only while a streaming player reports a title. Otherwise it keeps showing posters, so a TV sitting on its home screen doesn't blank the board. What we've seen so far:
+
+| Works | Doesn't work |
+|---|---|
+| YouTube TV, YouTube and other Google apps on a Chromecast / Google TV | Netflix, Apple TV+ and most other apps opened **with the remote** on Google TV, Fire TV or Roku (they don't share the title) |
+| Netflix, Disney+ and others when you **cast from your phone** | The Android TV Remote and Roku integrations (they report the app's name, not the title) |
+| An **Apple TV** box, through Home Assistant's Apple TV integration | |
+
+If you find other apps that work (or don't), please share them in an issue so this list can grow.
+
+Your key is saved in the card's settings, so anyone who can edit the dashboard can see it. TMDB keys are free and only read public movie data.
+
 ### Step 3: the display
 
 Point your wall display at the dashboard, for example `http://homeassistant.local:8123/cinema-board/0`. See [Wall display tips](#wall-display-tips).
@@ -221,6 +256,7 @@ type: custom:easy-cinema-board
 theater_name: Center Creek Cinema          # last word = big gold line, the rest goes above it
 feed: sensor.cinema_board_feed             # the Radarr feed sensor
 movie_entity: media_player.plex_media_room # one player, or a list
+tmdb_api_key: your-tmdb-key                # optional: posters for streaming apps
 music_entity:                              # one player, or a list
   - media_player.media_room
   - media_player.media_room_speakers
@@ -245,7 +281,8 @@ labels:                                    # change any wording
 |---|---|---|---|
 | `theater_name` | string or list | `Home Cinema` | Drawn on the marquee. With several words, the last word is the big gold line and the rest sits above it. Use a list of two strings to choose the split yourself, e.g. `["The Smiths'", "Theater"]`. |
 | `feed` | string | `sensor.cinema_board_feed` | Sensor with the `available`, `recent` and `coming` poster lists (from the Plex or Radarr feed file). |
-| `movie_entity` | string or list | none | Media player(s) for movies and TV. When one is playing or paused, the board shows it. |
+| `movie_entity` | string or list | none | Media player(s) for movies and TV. Plex, Jellyfin, Emby and Kodi players show whenever they play or pause. Other players (Cast, Apple TV...) show only while they report a video title. |
+| `tmdb_api_key` | string | none | TMDB API key (or Read Access Token) to look up posters for streaming apps by title. See [Streaming apps](#optional-streaming-apps-youtube-tv-netflix-and-more). |
 | `music_entity` | string or list | none | Media player(s) for music. Shown when no movie is playing. |
 | `slide_seconds` | number | `20` | Seconds per poster. |
 | `music_grace_seconds` | number | `30` | How long the music screen stays after music stops, so the board doesn't jump back to posters between songs. |
@@ -282,7 +319,9 @@ games:
 game_watch_entity: media_player.media_room_tv
 ```
 
-**When it shows:** one of the `games` sensors is live (`IN`) **and** the `game_watch_entity` is playing or paused, and no movie or music is playing on the board's players. After the game it shows the final score for `game_final_minutes`, then goes back to the posters.
+**When it shows:** one of the `games` sensors is live (`IN`) **and** the `game_watch_entity` is playing or paused, and no Plex (or Jellyfin, Emby, Kodi) movie is playing on the board's players. Game Day wins over streaming apps and music. If the TV reports what it's playing (YouTube TV does), Game Day only takes over when the title names one of the teams, for example *Big 12 Championship: Texas Tech vs. Utah*. Switch to something else and the board shows that instead.
+
+**Pick the player that actually plays the game.** If you watch on YouTube TV, that's usually the TV's **Cast** player, not a Music Assistant player for the same TV (that one only plays when music is on). After the game it shows the final score for `game_final_minutes`, then goes back to the posters.
 
 **Check the look before game time:** switch on **Demo: show the scoreboard now** in the editor (or add `game_demo: true`), look at the board, then switch it off. Before kickoff the demo shows the scheduled time with 0–0.
 
@@ -335,9 +374,10 @@ My setup, for reference: a 32" monitor mounted in portrait outside the media roo
 ## Known limitations
 
 - **Movies only for the slideshow.** The feeds read a movie library, so TV shows don't appear in the slideshow (they do appear in Now Playing). A TV feed would be a welcome contribution.
-- **Now Playing artwork comes from your media player.** Plex sends the movie poster (or the show poster for episodes). Other players may send a wide still image instead, which gets cropped to fit.
+- **Now Playing artwork comes from your media player.** Plex sends the movie poster (or the show poster for episodes). Streaming players get their poster from TMDB when you set `tmdb_api_key`; without it, they may send a wide still image (cropped to fit) or nothing.
+- **Streaming apps must report a title.** Many apps opened with the remote don't. See the table under [Streaming apps](#optional-streaming-apps-youtube-tv-netflix-and-more). The TMDB match is by title, so an unusual title can occasionally pick the wrong poster.
 - **The built-in holidays are US-based.** Change their dates or turn any of them off in the editor, or turn them all off with `holidays: false`.
-- **Internet needed on the display** for TMDB poster images and the Google fonts.
+- **Internet needed on the display** for TMDB poster images and lookups, and the Google fonts.
 - **Coming Soon depends on Radarr's calendar**, so only movies you've added (monitored) to Radarr show up. Without Radarr there's no Coming Soon.
 - **Plex feed posters need the Home Assistant Plex integration** for the same Plex server.
 - **Game Day scores follow Team Tracker's update rate** (ESPN data, typically every few seconds to a minute), so the board can be a little behind or ahead of your TV broadcast.

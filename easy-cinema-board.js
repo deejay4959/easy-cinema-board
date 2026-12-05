@@ -1,13 +1,14 @@
 /* Easy Cinema Board — custom:easy-cinema-board
  * A movie-theater style poster board for Home Assistant dashboards and wall displays.
  *   - Poster slideshow: Now Available / Just Added / Coming Soon (from a feed sensor: Plex and/or Radarr)
- *   - Movie / TV Now Playing (any media_player, e.g. Plex)
+ *   - Movie / TV Now Playing (any media_player, e.g. Plex), including streaming apps such as
+ *     YouTube TV or Netflix on a Chromecast / Google TV, with the poster looked up on TMDB
  *   - Music Now Playing (any media_player, e.g. Music Assistant)
  *   - Game Day live scoreboard (Team Tracker sensors) while a game is on in the room
  * The marquee header and footers are drawn by the card from your theater name.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const ECB_VERSION = '1.2.0';
+const ECB_VERSION = '1.3.0';
 
 (() => {
   if (customElements.get('easy-cinema-board')) return;
@@ -19,6 +20,12 @@ const ECB_VERSION = '1.2.0';
   const shuffle = (a) => { a = (a || []).slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const list = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+  // Players that already send real posters. Everything else (Cast, Google TV, Apple TV, Roku...)
+  // is treated as a streaming player: shown only when it reports a video title.
+  const LIBRARY = ['plex', 'jellyfin', 'emby', 'kodi'];
+  const NOT_VIDEO = ['music', 'podcast', 'app', 'image', 'playlist'];
+  const norm = (s) => String(s || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '');
+  const TMDB_IMG = 'https://image.tmdb.org/t/p/w780';
   // theater_name -> [top line, big gold line]. A string puts its last word on the big line;
   // a list of two strings sets the split exactly.
   const splitName = (n) => {
@@ -189,6 +196,8 @@ const ECB_VERSION = '1.2.0';
     .pz{position:absolute;left:50%;bottom:calc(var(--u)*4);transform:translateX(-50%);display:none;font-family:Oswald,sans-serif;font-weight:500;letter-spacing:.3em;text-transform:uppercase;color:#0A0F1F;background:#F2B640;padding:calc(var(--u)*.8) calc(var(--u)*3) calc(var(--u)*.8) calc(var(--u)*3.3);border-radius:99px;font-size:calc(var(--u)*3)}
     .mpw .pz{bottom:calc(var(--u)*10)}
     .paused .pz{display:block}.paused img{filter:brightness(.6)}
+    .mtt{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;padding:0 calc(var(--u)*7) calc(var(--u)*14);font-family:Anton,Impact,sans-serif;color:#fff;font-size:calc(var(--u)*9);line-height:1.1;letter-spacing:.02em;background:radial-gradient(circle at 50% 40%,#1b2238,#05070d 75%)}
+    .mpw.noposter img{visibility:hidden}.mpw.noposter .mtt{display:flex}
     .t{font-family:Anton,Impact,sans-serif;color:#fff;font-size:calc(var(--u)*7.6);line-height:1.12;text-align:center;margin-top:calc(var(--u)*5);padding:0 calc(var(--u)*6);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;letter-spacing:.02em;text-shadow:0 calc(var(--u)*.4) calc(var(--u)*1.5) rgba(0,0,0,.6)}
     .t.long{font-size:calc(var(--u)*6)}
     .ar,.al{font-family:Oswald,sans-serif;text-align:center;max-width:88%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -290,6 +299,7 @@ const ECB_VERSION = '1.2.0';
         rotate: false, holidays: true, show_recent: true, show_coming: true, load_fonts: true,
         header_image: null, footer_images: {}, holiday_options: {},
         game_watch_entity: null, game_final_minutes: 10, game_demo: false, game_flash: true,
+        tmdb_api_key: null,
       }, c);
       cfg.labels = Object.assign({}, DEFAULT_LABELS, c.labels || {});
       cfg.movies = list(c.movie_entity);
@@ -329,7 +339,7 @@ const ECB_VERSION = '1.2.0';
           <div class="hd">${header}</div>
           <div class="stage">
             <div class="sc slides"><div class="pw"><img alt=""><img alt=""><div class="strip band"></div></div><div class="empty">${esc(L.waiting)}<br>(${esc(c.feed)})</div></div>
-            <div class="sc movie"><div class="pw mpw"><img alt="" class="on"><div class="pz">${esc(L.paused)}</div><div class="strip mband"><div class="mve"></div><div class="prow mpr"><span></span><div class="bar"><div class="fill"></div></div><span></span></div></div></div></div>
+            <div class="sc movie"><div class="pw mpw"><img alt="" class="on"><div class="mtt"></div><div class="pz">${esc(L.paused)}</div><div class="strip mband"><div class="mve"></div><div class="prow mpr"><span></span><div class="bar"><div class="fill"></div></div><span></span></div></div></div></div>
             <div class="sc game"><div class="gwrap"><div class="gbg"></div><div class="gstat"></div><div class="gtv"></div><div class="gt gaway"></div><div class="gdd"></div><div class="gt ghome"></div><div class="glp"></div><div class="gwp"></div><div class="gflash"><img alt=""><div></div></div></div></div>
             <div class="sc music"><div class="aw gold"><img alt=""><div class="ph">${NOTE}</div><div class="pz">${esc(L.paused)}</div></div><div class="t mut"></div><div class="ar"></div><div class="al mua"></div><div class="pr upr"><div class="bar"><div class="fill"></div></div><div class="tm"><span></span><span></span></div></div></div>
           </div>
@@ -341,12 +351,13 @@ const ECB_VERSION = '1.2.0';
         fr: q('.fr'), hd: q('.hd'), bgs: qa('.bg'), fts: qa('.ft'),
         sSlides: q('.slides'), sMovie: q('.movie'), sMusic: q('.music'),
         pimgs: qa('.slides .pw img'), band: q('.band'),
-        mwrap: q('.mpw'), mimg: q('.mpw img'), me: q('.mve'), mpr: q('.mpr'),
+        mwrap: q('.mpw'), mimg: q('.mpw img'), mtt: q('.mtt'), me: q('.mve'), mpr: q('.mpr'),
         awrap: q('.aw'), aimg: q('.aw img'), ut: q('.mut'), ua: q('.ar'), ual: q('.mua'), upr: q('.upr'),
         sGame: q('.game'), gbg: q('.gbg'), gstat: q('.gstat'), gtv: q('.gtv'), gaway: q('.gaway'), ghome: q('.ghome'),
         gdd: q('.gdd'), glp: q('.glp'), gwp: q('.gwp'), gflash: q('.gflash'),
       };
       this._e.aimg.addEventListener('error', () => this._e.awrap.classList.add('noart'));
+      this._e.mimg.addEventListener('error', () => this._e.mwrap.classList.add('noposter'));
       this._bgi = 0; this._fti = 0; this._pi = 0;
       this._built = true;
       this._sizeCheck();
@@ -389,8 +400,33 @@ const ECB_VERSION = '1.2.0';
       return null;
     }
 
+    _isLibrary(id) {
+      const e = this._h && this._h.entities && this._h.entities[id];
+      return !!(e && LIBRARY.includes(e.platform));
+    }
+
+    /* Library players (Plex, Jellyfin, Emby, Kodi) show whenever they play, as before.
+     * Streaming players only count while they report a video title, so a TV sitting on
+     * its home screen, an app with no details, or music doesn't take over the board. */
+    _movieOk(id) {
+      const s = this._st(id); if (!s) return false;
+      if (this._isLibrary(id)) return true;
+      const a = s.attributes || {};
+      if (a.mass_player_type || NOT_VIDEO.includes(String(a.media_content_type || '').toLowerCase())) return false;
+      return !!(a.media_title || a.media_series_title);
+    }
+
+    _activeMovie() {
+      for (const st of ['playing', 'paused']) for (const id of this._c.movies) { const s = this._st(id); if (s && s.state === st && this._movieOk(id)) return id; }
+      return null;
+    }
+
     _decide() {
-      const mv = this._active(this._c.movies, ['playing', 'paused']);
+      const mv = this._activeMovie();
+      // Game Day beats a streaming player (the game is usually what it's showing); Plex & co. still win
+      if (mv && this._isLibrary(mv)) { this._movieId = mv; return 'movie'; }
+      const g0 = this._gameActive();
+      if (g0) { this._gameId = g0; return 'game'; }
       if (mv) { this._movieId = mv; return 'movie'; }
       const mu = this._active(this._c.musics, ['playing', 'paused']);
       if (mu) { this._musicId = mu; this._musicSeen = Date.now(); return 'music'; }
@@ -407,11 +443,23 @@ const ECB_VERSION = '1.2.0';
       if (c.game_demo) { const d = c.games.find((id) => this._st(id)); if (d) return d; }
       const w = c.game_watch_entity ? this._st(c.game_watch_entity) : null;
       if (c.game_watch_entity && !(w && (w.state === 'playing' || w.state === 'paused'))) return null;
-      for (const id of c.games) { const s = this._st(id); if (s && s.state === 'IN') return id; }
+      /* When the TV reports a video title (a streaming app), only take over if the title names
+       * one of the teams, e.g. "Big 12 Championship: Texas Tech vs. Utah". Something else playing
+       * gets the normal Now Playing screen. No title: the game is assumed, as before. */
+      const wa = (w && w.attributes) || {};
+      const wt = w && !this._isLibrary(c.game_watch_entity) && !wa.mass_player_type && !NOT_VIDEO.includes(String(wa.media_content_type || '').toLowerCase())
+        ? ' ' + [wa.media_title, wa.media_series_title].filter(Boolean).join(' ').toLowerCase().replace(/[^a-z0-9]+/g, ' ') + ' ' : '';
+      const fits = (s) => {
+        if (!wt.trim()) return true;
+        const a = s.attributes || {};
+        return [a.team_long_name, a.team_name, a.opponent_long_name, a.opponent_name, a.team_abbr, a.opponent_abbr]
+          .some((n) => { n = String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); return n.length > 1 && wt.includes(' ' + n + ' '); });
+      };
+      for (const id of c.games) { const s = this._st(id); if (s && s.state === 'IN' && fits(s)) return id; }
       const fin = Math.max(0, Number(c.game_final_minutes) || 0) * 60000;
       for (const id of c.games) {
         const s = this._st(id);
-        if (s && s.state === 'POST' && fin && Date.now() - Date.parse(s.last_changed) < fin) return id;
+        if (s && s.state === 'POST' && fin && Date.now() - Date.parse(s.last_changed) < fin && fits(s)) return id;
       }
       return null;
     }
@@ -632,14 +680,63 @@ const ECB_VERSION = '1.2.0';
     _renderMovie() {
       const s = this._st(this._movieId), a = (s && s.attributes) || {}, e = this._e;
       if (!s) return;
-      const key = [s.state, a.media_title, a.media_series_title, a.entity_picture].join('|');
+      const key = [this._movieId, s.state, a.media_title, a.media_series_title, a.entity_picture].join('|');
       if (key === this._mkey) return;
+      const lib = this._isLibrary(this._movieId), ep = a.media_series_title;
+      // a streaming title already looked up: only the play/pause state changed
+      const sameTitle = !lib && this._c.tmdb_api_key && this._mkey && this._mkey.split('|').filter((x, i) => i === 0 || i === 2 || i === 3).join('|') === [this._movieId, a.media_title, a.media_series_title].join('|');
       this._mkey = key;
-      const ep = a.media_series_title;
-      e.me.textContent = ep ? [a.media_season != null ? 'S' + a.media_season : '', a.media_episode != null ? 'E' + a.media_episode : '', a.media_title || ''].filter(Boolean).join(' · ') : '';
-      if (a.entity_picture && e.mimg.getAttribute('src') !== a.entity_picture) e.mimg.src = a.entity_picture;
+      const app = lib ? '' : (a.app_name && !/^[a-z0-9_]+(\.[a-z0-9_]+)+$/i.test(a.app_name) ? a.app_name : '');
+      e.me.textContent = ep ? [a.media_season != null ? 'S' + a.media_season : '', a.media_episode != null ? 'E' + a.media_episode : '', a.media_title || ''].filter(Boolean).join(' · ') : app;
+      e.mtt.textContent = ep || a.media_title || '';
       e.mwrap.classList.toggle('paused', s.state === 'paused');
-      this._bg(a.entity_picture || '');
+      if (sameTitle) return;
+      // Library players send a real poster. Streaming apps usually send a wide thumbnail or none,
+      // so their poster comes from TMDB by title (when a TMDB key is set).
+      const own = a.entity_picture || '';
+      const usePic = (u) => {
+        e.mwrap.classList.toggle('noposter', !u);
+        if (u && e.mimg.getAttribute('src') !== u) e.mimg.src = u;
+        if (!u) e.mimg.removeAttribute('src');
+        this._bg(u || '');
+      };
+      if (lib && own) { usePic(own); return; }
+      const want = this._mkey;
+      if (!this._c.tmdb_api_key) { usePic(own); return; }
+      this._tmdb(a).then((u) => { if (this._mkey === want) usePic(u || own); });
+    }
+
+    // ---------- TMDB poster lookup (streaming players) ----------
+    _tmdbQuery(a) {
+      const series = a.media_series_title;
+      let t = String(series || a.media_title || '').trim(), year = '';
+      const m = t.match(/\((\d{4})\)\s*$/); if (m) { year = m[1]; t = t.slice(0, m.index).trim(); }
+      t = t.replace(/\s*\[[^\]]*\]\s*/g, ' ').replace(/\s+/g, ' ').trim();
+      return { t, year, tv: !!(series || a.media_season != null || a.media_episode != null) };
+    }
+
+    _tmdb(a) {
+      const q = this._tmdbQuery(a);
+      if (!q.t) return Promise.resolve('');
+      const ck = (q.tv ? 'tv:' : 'any:') + norm(q.t) + ':' + q.year;
+      this._tm = this._tm || (() => { try { return JSON.parse(localStorage.getItem('ecb-tmdb') || '{}'); } catch (e) { return {}; } })();
+      if (ck in this._tm) return Promise.resolve(this._tm[ck]);
+      const key = String(this._c.tmdb_api_key).trim();
+      const bearer = key.length > 40; // a TMDB "read access token" instead of the short API key
+      const url = 'https://api.themoviedb.org/3/search/' + (q.tv ? 'tv' : 'multi') + '?include_adult=false&query=' + encodeURIComponent(q.t) + (bearer ? '' : '&api_key=' + encodeURIComponent(key));
+      return fetch(url, bearer ? { headers: { Authorization: 'Bearer ' + key } } : undefined)
+        .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+        .then((j) => {
+          const res = (j.results || []).filter((x) => x.poster_path && (q.tv || x.media_type === 'movie' || x.media_type === 'tv'));
+          const year = (x) => String(x.release_date || x.first_air_date || '').slice(0, 4);
+          const exact = res.filter((x) => norm(x.title || x.name) === norm(q.t) || norm(x.original_title || x.original_name) === norm(q.t));
+          const pick = (q.year && exact.find((x) => year(x) === q.year)) || exact[0] || res[0];
+          const u = pick ? TMDB_IMG + pick.poster_path : '';
+          this._tm[ck] = u;
+          try { const keys = Object.keys(this._tm); if (keys.length > 300) keys.slice(0, keys.length - 300).forEach((k) => delete this._tm[k]); localStorage.setItem('ecb-tmdb', JSON.stringify(this._tm)); } catch (e) { /* ignore */ }
+          return u;
+        })
+        .catch((err) => { console.warn('Easy Cinema Board: TMDB lookup failed', err); return ''; });
     }
 
     // ---------- music ----------
@@ -664,7 +761,7 @@ const ECB_VERSION = '1.2.0';
     _prog(s, el) {
       const a = (s && s.attributes) || {};
       const dur = Number(a.media_duration) || 0;
-      if (!s || !dur || a.media_position == null) { el.classList.add('hide'); return; }
+      if (!s || !dur || dur > 6 * 3600 || a.media_position == null) { el.classList.add('hide'); return; }
       let pos = Number(a.media_position) || 0;
       if (s.state === 'playing' && a.media_position_updated_at) pos += (Date.now() - Date.parse(a.media_position_updated_at)) / 1000;
       pos = Math.min(Math.max(pos, 0), dur);
@@ -712,7 +809,7 @@ const ECB_VERSION = '1.2.0';
     game_final_minutes: 10, game_flash: true, game_demo: false,
   };
   const ED_LABELS = {
-    name_top: 'Top line', name_main: 'Big gold line',
+    name_top: 'Top line', name_main: 'Big gold line', tmdb_api_key: 'TMDB API key (posters for streaming apps)',
     movie_entity: 'Movie / TV players', music_entity: 'Music players', music_grace_seconds: 'Keep music on screen after it stops',
     feed: 'Poster feed sensor', slide_seconds: 'Seconds per poster',
     show_recent: 'Include Just Added posters', show_coming: 'Include Coming Soon posters', holidays: 'Show holiday footers',
@@ -732,7 +829,8 @@ const ECB_VERSION = '1.2.0';
   const ED_HELP = {
     name_top: 'Smaller white letters above. Leave empty for a one-line marquee.',
     name_main: 'The big gold word, for example Cinema or Theater.',
-    movie_entity: 'Shown when one of these is playing or paused, for example your Plex players. Movies win over music.',
+    movie_entity: 'Shown when one of these is playing or paused. Add your Plex players, and for streaming apps (YouTube TV, Netflix, Apple TV+...) the TV\u2019s Cast or Apple TV player. Streaming players show only while they report a title. Movies win over music.',
+    tmdb_api_key: 'Free from themoviedb.org (Settings \u2192 API). Looks up the real poster for whatever a streaming app is playing. Anyone who can edit this dashboard can see the key.',
     music_entity: 'Shown when no movie is playing, for example your Music Assistant speakers.',
     music_grace_seconds: 'So the board doesn’t jump back to posters between songs.',
     feed: 'Created by cinema-board-feed-plex.yaml (Plex) or cinema-board-feed.yaml (Radarr). See the README.',
@@ -776,6 +874,7 @@ const ECB_VERSION = '1.2.0';
         ] },
         { type: 'expandable', name: 'ecb_playing', flatten: true, expanded: true, title: 'Now Playing', icon: 'mdi:play-circle-outline', schema: [
           { name: 'movie_entity', selector: mpMany },
+          { name: 'tmdb_api_key', selector: text },
           { name: 'music_entity', selector: mpMany },
           { name: 'music_grace_seconds', selector: num(0, 600, 5, 's') },
         ] },
@@ -951,6 +1050,6 @@ const ECB_VERSION = '1.2.0';
 
   customElements.define('easy-cinema-board', EasyCinemaBoard);
   window.customCards = window.customCards || [];
-  window.customCards.push({ type: 'easy-cinema-board', name: 'Easy Cinema Board', description: 'Movie-theater poster board: Radarr poster slideshow with Coming Soon dates, movie and music Now Playing, and a Game Day live scoreboard.', documentationURL: 'https://github.com/deejay4959/easy-cinema-board' });
+  window.customCards.push({ type: 'easy-cinema-board', name: 'Easy Cinema Board', description: 'Movie-theater poster board: Plex or Radarr poster slideshow with Coming Soon dates, movie, streaming and music Now Playing, and a Game Day live scoreboard.', documentationURL: 'https://github.com/deejay4959/easy-cinema-board' });
   console.info('%c EASY-CINEMA-BOARD %c ' + ECB_VERSION, 'background:#F2B640;color:#0A0F1F;font-weight:700', 'color:#F2B640');
 })();
