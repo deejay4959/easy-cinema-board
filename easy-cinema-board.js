@@ -8,7 +8,7 @@
  * The marquee header and footers are drawn by the card from your theater name.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const ECB_VERSION = '1.3.0';
+const ECB_VERSION = '1.3.1';
 
 (() => {
   if (customElements.get('easy-cinema-board')) return;
@@ -601,19 +601,57 @@ const ECB_VERSION = '1.3.0';
       const it = this._list[this._i];
       this._e.sSlides.classList.toggle('none', !it && !this._cur);
       if (!it) { if (!this._cur) this._footer(this._availKind()); this._timer = setTimeout(() => this._next(), 10000); return; }
-      const pre = new Image();
-      pre.onload = () => { this._fails = 0; if (this._mode === 'slides') this._show(it); };
-      pre.onerror = () => { this._fails++; this._timer = setTimeout(() => this._next(), this._fails > 5 ? 10000 : 300); };
-      this._poster(it).then((u) => { if (!u) { pre.onerror(); return; } it.u = u; pre.src = u; });
+      this._tryPoster(it, -1);
     }
 
-    /* Poster address for a slide. Radarr items carry a public TMDB link (p). Plex items carry
-     * only their Plex id (r): the poster comes through Home Assistant's Plex image relay, with a
-     * signed link, so the Plex token never leaves Home Assistant. */
-    _poster(it) {
-      if (it.p) return Promise.resolve(it.p);
+    /* Load a slide's poster, trying each source in turn until one works:
+     *   -1 the source that worked for this movie last time (remembered per movie)
+     *    0 the feed's own link (p): a poster saved on the Home Assistant server by the feed,
+     *      or a public TMDB link (Radarr / Coming Soon)
+     *    1 Home Assistant's Plex image relay (Plex items, by Plex id)
+     *    2 TMDB, looked up by title and year (only when a tmdb_api_key is set)
+     * A movie with no working poster is skipped. */
+    _tryPoster(it, step, tried) {
+      tried = tried || {};
+      if (step > 2) { this._fails++; this._timer = setTimeout(() => this._next(), this._fails > 5 ? 10000 : 300); return; }
+      const key = it.r ? 'r:' + it.r : 't:' + norm(it.t || '') + ':' + (it.y || '');
+      this._good = this._good || {};
+      const src = step < 0 ? Promise.resolve(this._good[key] || '') : this._posterFrom(it, step);
+      src.then((u) => {
+        if (!u || tried[u]) { this._tryPoster(it, step + 1, tried); return; }
+        tried[u] = 1;
+        const pre = new Image();
+        pre.onload = () => { this._fails = 0; this._good[key] = u; it.u = u; if (this._mode === 'slides') this._show(it); };
+        pre.onerror = () => {
+          if (this._good[key] === u) delete this._good[key];
+          if (step === 1) this._unsign(it);
+          this._tryPoster(it, step + 1, tried);
+        };
+        pre.src = u;
+      });
+    }
+
+    _posterFrom(it, step) {
+      if (step === 0) return Promise.resolve(it.p || '');
+      if (step === 1) return this._plexPoster(it);
+      if (step === 2) return this._tmdbMovie(it);
+      return Promise.resolve('');
+    }
+
+    /* Plex poster through Home Assistant's Plex image relay, with a signed link, so the Plex token
+     * never leaves Home Assistant. The relay only knows posters Home Assistant has seen since its
+     * last restart, which is why the Plex feed now saves posters itself (p); this is the backup. */
+    _plexPath(it) {
+      return '/api/plex_image_proxy/' + encodeURIComponent(this._srv) + '/' + encodeURIComponent(it.r);
+    }
+
+    _unsign(it) {
+      if (it.r && this._sig) delete this._sig[this._plexPath(it)];
+    }
+
+    _plexPoster(it) {
       if (!it.r || !this._srv || !this._h || !this._h.callWS) return Promise.resolve('');
-      const path = '/api/plex_image_proxy/' + encodeURIComponent(this._srv) + '/' + encodeURIComponent(it.r);
+      const path = this._plexPath(it);
       this._sig = this._sig || {};
       const c = this._sig[path];
       if (c && c.until > Date.now()) return Promise.resolve(c.url);
@@ -704,6 +742,31 @@ const ECB_VERSION = '1.3.0';
       const want = this._mkey;
       if (!this._c.tmdb_api_key) { usePic(own); return; }
       this._tmdb(a).then((u) => { if (this._mkey === want) usePic(u || own); });
+    }
+
+    // ---------- TMDB poster lookup (slideshow fallback) ----------
+    /* A library movie whose poster won't load: look it up on TMDB by title and year. */
+    _tmdbMovie(it) {
+      const t = String(it.t || '').trim(), y = String(it.y || '').trim();
+      if (!this._c.tmdb_api_key || !t) return Promise.resolve('');
+      const ck = 'movie:' + norm(t) + ':' + y;
+      this._tm = this._tm || (() => { try { return JSON.parse(localStorage.getItem('ecb-tmdb') || '{}'); } catch (e) { return {}; } })();
+      if (ck in this._tm) return Promise.resolve(this._tm[ck]);
+      const key = String(this._c.tmdb_api_key).trim();
+      const bearer = key.length > 40;
+      const url = 'https://api.themoviedb.org/3/search/movie?include_adult=false&query=' + encodeURIComponent(t) + (y ? '&year=' + encodeURIComponent(y) : '') + (bearer ? '' : '&api_key=' + encodeURIComponent(key));
+      return fetch(url, bearer ? { headers: { Authorization: 'Bearer ' + key } } : undefined)
+        .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+        .then((j) => {
+          const res = (j.results || []).filter((x) => x.poster_path);
+          const exact = res.filter((x) => norm(x.title) === norm(t) || norm(x.original_title) === norm(t));
+          const pick = exact[0] || res[0];
+          const u = pick ? TMDB_IMG + pick.poster_path : '';
+          this._tm[ck] = u;
+          try { const keys = Object.keys(this._tm); if (keys.length > 300) keys.slice(0, keys.length - 300).forEach((k) => delete this._tm[k]); localStorage.setItem('ecb-tmdb', JSON.stringify(this._tm)); } catch (e) { /* ignore */ }
+          return u;
+        })
+        .catch((err) => { console.warn('Easy Cinema Board: TMDB lookup failed', err); return ''; });
     }
 
     // ---------- TMDB poster lookup (streaming players) ----------
@@ -809,7 +872,7 @@ const ECB_VERSION = '1.3.0';
     game_final_minutes: 10, game_flash: true, game_demo: false,
   };
   const ED_LABELS = {
-    name_top: 'Top line', name_main: 'Big gold line', tmdb_api_key: 'TMDB API key (posters for streaming apps)',
+    name_top: 'Top line', name_main: 'Big gold line', tmdb_api_key: 'TMDB API key (streaming posters and missing-poster backup)',
     movie_entity: 'Movie / TV players', music_entity: 'Music players', music_grace_seconds: 'Keep music on screen after it stops',
     feed: 'Poster feed sensor', slide_seconds: 'Seconds per poster',
     show_recent: 'Include Just Added posters', show_coming: 'Include Coming Soon posters', holidays: 'Show holiday footers',
@@ -830,7 +893,7 @@ const ECB_VERSION = '1.3.0';
     name_top: 'Smaller white letters above. Leave empty for a one-line marquee.',
     name_main: 'The big gold word, for example Cinema or Theater.',
     movie_entity: 'Shown when one of these is playing or paused. Add your Plex players, and for streaming apps (YouTube TV, Netflix, Apple TV+...) the TV\u2019s Cast or Apple TV player. Streaming players show only while they report a title. Movies win over music.',
-    tmdb_api_key: 'Free from themoviedb.org (Settings \u2192 API). Looks up the real poster for whatever a streaming app is playing. Anyone who can edit this dashboard can see the key.',
+    tmdb_api_key: 'Free from themoviedb.org (Settings \u2192 API). Looks up the real poster for whatever a streaming app is playing, and stands in for any library poster that won\u2019t load. Anyone who can edit this dashboard can see the key.',
     music_entity: 'Shown when no movie is playing, for example your Music Assistant speakers.',
     music_grace_seconds: 'So the board doesn’t jump back to posters between songs.',
     feed: 'Created by cinema-board-feed-plex.yaml (Plex) or cinema-board-feed.yaml (Radarr). See the README.',

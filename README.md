@@ -22,6 +22,12 @@ What that means for you:
 
 ---
 
+## What's new in 1.3.1
+
+- **Fix: Plex posters disappearing after a Home Assistant restart** (the board showed only Coming Soon). Home Assistant's Plex image relay only serves posters it has seen since its last restart, so after a restart every Plex poster failed. The Plex feed now saves each poster on your Home Assistant server with a small script, `fetch_posters.sh`, and the board shows those files. **If you use the Plex feed, update `cinema-board-feed-plex.yaml` and add the script.** See [Plex feed](#plex-feed). The Radarr feed isn't affected.
+- **TMDB backup for missing posters:** if a slideshow poster won't load and you've set `tmdb_api_key`, the board looks the movie up on TMDB by title and year instead of skipping it.
+- Plex relay links that expire (for example after a restart) are renewed instead of failing until the next day.
+
 ## What's new in 1.3
 
 - **Streaming apps in Now Playing:** when a streaming app such as **YouTube TV** reports what's playing, the board shows it with the real poster, looked up on [TMDB](https://www.themoviedb.org/) by title. Works for movies and shows; live events without a poster get their title in big marquee letters. Add your TV's Cast (or Apple TV) player and a free TMDB API key. See [Streaming apps](#optional-streaming-apps-youtube-tv-netflix-and-more).
@@ -107,7 +113,7 @@ What that means for you:
 | Home Assistant 2024.12 or newer | Everything (required) |
 | **Plex** (with the Home Assistant Plex integration) **or Radarr** | The poster slideshow and Just Added |
 | **Radarr** | Coming Soon. Optional |
-| A **feed** file: [`cinema-board-feed-plex.yaml`](cinema-board-feed-plex.yaml) (Plex) or [`cinema-board-feed.yaml`](cinema-board-feed.yaml) (Radarr) | The poster slideshow. Setup takes about five minutes |
+| A **feed** file: [`cinema-board-feed-plex.yaml`](cinema-board-feed-plex.yaml) (Plex, with [`fetch_posters.sh`](fetch_posters.sh)) or [`cinema-board-feed.yaml`](cinema-board-feed.yaml) (Radarr) | The poster slideshow. Setup takes about five minutes |
 | A `media_player` for movies/TV (for example the **Plex** integration) | Movie Now Playing. Optional |
 | A `media_player` for music (for example **Music Assistant**) | Music Now Playing. Optional |
 | [**Team Tracker**](https://github.com/vasqued2/ha-teamtracker) (HACS) with a sensor for each team | Game Day. Optional |
@@ -147,22 +153,27 @@ Don't use both: they create the same sensor.
 
 #### Plex feed
 
-Needs the **Plex** integration in Home Assistant (it serves the posters) and Easy Cinema Board 1.2 or newer.
+Needs the **Plex** integration in Home Assistant and Easy Cinema Board 1.2 or newer (1.3.1 or newer recommended).
 
-1. In `secrets.yaml`, add your Plex token (and your Radarr API key if you want Coming Soon):
+1. In `secrets.yaml`, add your Plex token and Plex address (and your Radarr API key if you want Coming Soon):
    ```yaml
    plex_token: PASTE_YOUR_PLEX_TOKEN_HERE
+   plex_url: http://192.168.1.50:32400
    radarr_api_key: PASTE_YOUR_RADARR_API_KEY_HERE
    ```
-   Don't know your Plex token? Plex's support article "Finding an authentication token / X-Plex-Token" shows how.
-2. Open `cinema-board-feed-plex.yaml` and fill in:
-   - `PLEX_URL`: your Plex server address, for example `http://192.168.1.50:32400`. The address listed under **Settings → Devices & services → Plex** is one Home Assistant can already reach.
+   Don't know your Plex token? Plex's support article "Finding an authentication token / X-Plex-Token" shows how. For `plex_url`, the address listed under **Settings → Devices & services → Plex** is one Home Assistant can already reach.
+2. Download [`fetch_posters.sh`](fetch_posters.sh). In your Home Assistant config folder (the one with `configuration.yaml`), create a folder named `cinema-board` and put the script in it, so it ends up at `/config/cinema-board/fetch_posters.sh`. It saves your Plex posters on the Home Assistant server, in `/config/www/cinema-board/`, and deletes posters that haven't been on the board for 30 days.
+3. Open `cinema-board-feed-plex.yaml` and fill in:
+   - `PLEX_URL` (two places): the same Plex address as in step 1.
    - `PLEX_LIBRARY_ID` (two places): your movie library's number. In Plex Web, open the library and look for `source=NUMBER` in the address. It's often `1`.
    - `RADARR_HOST:7878` for Coming Soon, or delete the Radarr parts (the file explains how).
-3. Add it as a package (`/config/packages/`) or paste it into `configuration.yaml`, check the configuration, and restart Home Assistant.
-4. Check **Developer Tools → States** for `sensor.cinema_board_feed`. It should have a `server` attribute and lists of movies under `available` and `recent`.
+4. Add it as a package (`/config/packages/`) or paste it into `configuration.yaml`. If you paste it, merge it with any `rest_command:`, `shell_command:` or `template:` sections you already have: each can appear only once.
+5. **Developer Tools → YAML → Check configuration**, then **restart** Home Assistant. A reload isn't enough, because the new `shell_command` only loads on a restart.
+6. Check **Developer Tools → States** for `sensor.cinema_board_feed`. The movies under `available` and `recent` should each have a `p: /local/cinema-board/….jpg` poster path, and `/config/www/cinema-board/` should be filling with posters. A large first batch can take two or three refreshes (every 2 hours, or fire `cinema_board_refresh`); the board fills the gaps from Plex or TMDB meanwhile.
 
-Your Plex token stays in `secrets.yaml`. The sensor only holds titles, years, dates and Plex ids, and the card loads posters through Home Assistant with short-lived signed links.
+Your Plex token stays in `secrets.yaml`. The sensor only holds titles, years, dates, Plex ids and poster paths on your own server.
+
+**Updating from 1.2 / 1.3.0?** Do steps 1 (add `plex_url`), 2 and 5, and replace your feed with the new `cinema-board-feed-plex.yaml` (or add its `shell_command:` section, the new action after the "Just Added" call, and the new `available` / `recent` attributes to your copy).
 
 #### Radarr feed
 
@@ -282,7 +293,7 @@ labels:                                    # change any wording
 | `theater_name` | string or list | `Home Cinema` | Drawn on the marquee. With several words, the last word is the big gold line and the rest sits above it. Use a list of two strings to choose the split yourself, e.g. `["The Smiths'", "Theater"]`. |
 | `feed` | string | `sensor.cinema_board_feed` | Sensor with the `available`, `recent` and `coming` poster lists (from the Plex or Radarr feed file). |
 | `movie_entity` | string or list | none | Media player(s) for movies and TV. Plex, Jellyfin, Emby and Kodi players show whenever they play or pause. Other players (Cast, Apple TV...) show only while they report a video title. |
-| `tmdb_api_key` | string | none | TMDB API key (or Read Access Token) to look up posters for streaming apps by title. See [Streaming apps](#optional-streaming-apps-youtube-tv-netflix-and-more). |
+| `tmdb_api_key` | string | none | TMDB API key (or Read Access Token) to look up posters for streaming apps by title, and to stand in for any slideshow poster that won't load. See [Streaming apps](#optional-streaming-apps-youtube-tv-netflix-and-more). |
 | `music_entity` | string or list | none | Media player(s) for music. Shown when no movie is playing. |
 | `slide_seconds` | number | `20` | Seconds per poster. |
 | `music_grace_seconds` | number | `30` | How long the music screen stays after music stops, so the board doesn't jump back to posters between songs. |
@@ -379,7 +390,7 @@ My setup, for reference: a 32" monitor mounted in portrait outside the media roo
 - **The built-in holidays are US-based.** Change their dates or turn any of them off in the editor, or turn them all off with `holidays: false`.
 - **Internet needed on the display** for TMDB poster images and lookups, and the Google fonts.
 - **Coming Soon depends on Radarr's calendar**, so only movies you've added (monitored) to Radarr show up. Without Radarr there's no Coming Soon.
-- **Plex feed posters need the Home Assistant Plex integration** for the same Plex server.
+- **Plex feed posters are saved on your Home Assistant server** by `fetch_posters.sh`, which needs the `curl` command (included in the standard Home Assistant OS and Container installs) and about 50–100 KB per movie.
 - **Game Day scores follow Team Tracker's update rate** (ESPN data, typically every few seconds to a minute), so the board can be a little behind or ahead of your TV broadcast.
 
 ---

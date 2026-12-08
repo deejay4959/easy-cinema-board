@@ -6,36 +6,47 @@
 #   recent    - your 12 newest Plex movies (Just Added)
 #   coming    - monitored movies you don't have yet, next 180 days (Coming Soon, from Radarr)
 #
-# Posters come from Plex through Home Assistant's Plex integration, so your Plex token
-# never leaves Home Assistant: the sensor only holds titles, years, dates and Plex ids.
+# Posters: on every refresh a small script (fetch_posters.sh) saves each movie's Plex poster
+# on your Home Assistant server, in /config/www/cinema-board/, and the board shows those files.
+# Your Plex token never leaves Home Assistant: the sensor only holds titles, years, dates,
+# Plex ids and /local/ poster paths. Posters the script hasn't saved yet come through Home
+# Assistant's Plex integration instead, or from TMDB if the card has a tmdb_api_key.
 #
 # USE THIS FILE INSTEAD OF cinema-board-feed.yaml (not both: they create the same sensor).
 #
 # REQUIREMENTS
 #   - The Plex integration set up in Home Assistant (it serves the posters)
-#   - Easy Cinema Board 1.2.0 or newer
+#   - Easy Cinema Board 1.2.0 or newer (1.3.1 or newer recommended)
+#   - fetch_posters.sh from this repository (step 2)
 #
 # SETUP
-# 1) secrets.yaml - your Plex token (and, for Coming Soon, your Radarr API key):
+# 1) secrets.yaml - your Plex token and Plex address (and, for Coming Soon, your Radarr API key):
 #      plex_token: PASTE_YOUR_PLEX_TOKEN_HERE
+#      plex_url: http://192.168.1.50:32400
 #      radarr_api_key: PASTE_YOUR_RADARR_API_KEY_HERE
-#    If your token already has another name in secrets.yaml, change "plex_token" below to match.
+#    plex_url is used by fetch_posters.sh. The address listed under Settings > Devices &
+#    services > Plex is one Home Assistant can already reach.
 #
-# 2) Change PLEX_URL below to your Plex server address. The easiest way to get one that works
-#    from Home Assistant: Settings > Devices & services > Plex - the address shown there.
-#    For example http://192.168.1.50:32400
+# 2) Create a folder named cinema-board in your Home Assistant config folder (next to
+#    configuration.yaml) and put fetch_posters.sh in it: /config/cinema-board/fetch_posters.sh
 #
-# 3) Change PLEX_LIBRARY_ID (in the actions below) to your movie library's number.
+# 3) Change PLEX_URL below (two places) to the same Plex address as in step 1.
+#
+# 4) Change PLEX_LIBRARY_ID (in the actions below, two places) to your movie library's number.
 #    In Plex Web, open the library: the address ends in ...source=NUMBER. Often it's 1.
 #
-# 4) Coming Soon (optional): change RADARR_HOST:7878 to your Radarr address.
+# 5) Coming Soon (optional): change RADARR_HOST:7878 to your Radarr address.
 #    No Radarr? Delete the radarr_calendar rest_command, its action, and the "coming"
 #    attribute; the card simply skips Coming Soon.
 #
-# 5) Add this file to Home Assistant as a package (/config/packages/) or paste it into
-#    configuration.yaml (merge with any existing rest_command: / template: sections).
+# 6) Add this file to Home Assistant as a package (/config/packages/) or paste it into
+#    configuration.yaml (merge with any existing rest_command: / shell_command: / template:
+#    sections - each may appear only once in configuration.yaml).
 #
-# 6) Developer Tools > YAML > Check configuration, then restart Home Assistant.
+# 7) Developer Tools > YAML > Check configuration, then RESTART Home Assistant
+#    (a new shell_command needs a full restart; reloading YAML isn't enough).
+#    Posters appear in /config/www/cinema-board/ within a minute. A big first batch can
+#    take two or three refreshes; the board fills in the gaps meanwhile.
 #    To refresh on demand later: Developer Tools > Events > fire "cinema_board_refresh".
 # ---------------------------------------------------------------------------
 
@@ -60,6 +71,10 @@ rest_command:
       X-Api-Key: !secret radarr_api_key
     timeout: 30
 
+shell_command:
+  # Saves Plex posters in /config/www/cinema-board/ (see step 2)
+  cinema_board_posters: "/bin/sh /config/cinema-board/fetch_posters.sh {{ ids }}"
+
 template:
   - triggers:
       - trigger: time_pattern
@@ -83,6 +98,15 @@ template:
           size: 12
         response_variable: rec
         continue_on_error: true
+      # Save the posters for this refresh on the Home Assistant server (fetch_posters.sh)
+      - action: shell_command.cinema_board_posters
+        data:
+          ids: >-
+            {%- set a = lib.content.MediaContainer.Metadata | default([]) if lib is defined and lib.status == 200 else [] -%}
+            {%- set b = rec.content.MediaContainer.Metadata | default([]) if rec is defined and rec.status == 200 else [] -%}
+            {{ (a + b) | selectattr('thumb', 'defined') | map(attribute='ratingKey') | unique | join(' ') }}
+        response_variable: dl
+        continue_on_error: true
       - action: rest_command.plex_identity
         response_variable: ident
         continue_on_error: true
@@ -99,25 +123,31 @@ template:
         device_class: timestamp
         state: "{{ now().isoformat() }}"
         attributes:
-          # Plex server id, used by the card to fetch posters through Home Assistant
+          # Plex server id, used by the card for posters not saved locally yet
           server: >-
             {%- if ident is defined and ident.status == 200 -%}{{ ident.content.MediaContainer.machineIdentifier }}
             {%- else -%}{{ this.attributes.server | default('') }}{%- endif -%}
           # 60 random movies from Plex (Now Available)
           available: >-
             {%- if lib is defined and lib.status == 200 -%}
+            {%- set have = (dl.stdout | default('')).split() if dl is defined and dl.returncode | default(1) == 0 else [] -%}
             {%- set ns = namespace(out=[]) -%}
             {%- for m in lib.content.MediaContainer.Metadata | default([]) if m.thumb is defined -%}
-            {%- set ns.out = ns.out + [{'t': m.title, 'y': m.year | default(''), 'r': m.ratingKey}] -%}
+            {%- set it = {'t': m.title, 'y': m.year | default(''), 'r': m.ratingKey} -%}
+            {%- if m.ratingKey | string in have -%}{%- set it = dict(it, p='/local/cinema-board/' ~ m.ratingKey ~ '.jpg') -%}{%- endif -%}
+            {%- set ns.out = ns.out + [it] -%}
             {%- endfor -%}
             {{ ns.out }}
             {%- else -%}{{ this.attributes.available | default([]) }}{%- endif -%}
           # 12 newest movies in Plex (Just Added)
           recent: >-
             {%- if rec is defined and rec.status == 200 -%}
+            {%- set have = (dl.stdout | default('')).split() if dl is defined and dl.returncode | default(1) == 0 else [] -%}
             {%- set ns = namespace(out=[]) -%}
             {%- for m in rec.content.MediaContainer.Metadata | default([]) if m.thumb is defined -%}
-            {%- set ns.out = ns.out + [{'t': m.title, 'y': m.year | default(''), 'r': m.ratingKey, 'a': (m.addedAt | timestamp_custom('%Y-%m-%d'))}] -%}
+            {%- set it = {'t': m.title, 'y': m.year | default(''), 'r': m.ratingKey, 'a': (m.addedAt | timestamp_custom('%Y-%m-%d'))} -%}
+            {%- if m.ratingKey | string in have -%}{%- set it = dict(it, p='/local/cinema-board/' ~ m.ratingKey ~ '.jpg') -%}{%- endif -%}
+            {%- set ns.out = ns.out + [it] -%}
             {%- endfor -%}
             {{ ns.out }}
             {%- else -%}{{ this.attributes.recent | default([]) }}{%- endif -%}
