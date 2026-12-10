@@ -16,7 +16,7 @@
 #
 # REQUIREMENTS
 #   - The Plex integration set up in Home Assistant (it serves the posters)
-#   - Easy Cinema Board 1.2.0 or newer (1.3.1 or newer recommended)
+#   - Easy Cinema Board 1.2.0 or newer (1.3.2 or newer recommended)
 #   - fetch_posters.sh from this repository (step 2)
 #
 # SETUP

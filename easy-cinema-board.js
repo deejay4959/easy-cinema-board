@@ -8,7 +8,7 @@
  * The marquee header and footers are drawn by the card from your theater name.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const ECB_VERSION = '1.3.1';
+const ECB_VERSION = '1.3.2';
 
 (() => {
   if (customElements.get('easy-cinema-board')) return;
@@ -119,7 +119,7 @@ const ECB_VERSION = '1.3.1';
 
   const frame = (inner) => `<svg viewBox="0 0 2160 300" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
     <rect width="2160" height="300" rx="28" fill="#0A0F1F"/>
-    <rect x="10" y="10" width="2140" height="280" rx="22" fill="none" stroke="url(#ecb-gold)" stroke-width="6"/>
+    <rect x="3" y="3" width="2154" height="294" rx="26" fill="none" stroke="url(#ecb-gold)" stroke-width="6"/>
     <g fill="#FFF3C4" filter="url(#ecb-glow)">${BULBS}</g>${inner}</svg>`;
 
   // wave flourish whose right end sits at x = 0 (left side); mirrored for the right side
@@ -171,7 +171,7 @@ const ECB_VERSION = '1.3.1';
     .col{position:relative;height:100%;width:calc(var(--u)*100);max-width:100%;margin:0 auto;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:calc(var(--u)*.6) 0;box-sizing:border-box}
     .bg{position:absolute;inset:-12%;background-size:cover;background-position:center;filter:blur(calc(var(--u)*7)) brightness(.3) saturate(1.25);opacity:0;transition:opacity 1.4s ease}
     .bg.on{opacity:1}
-    .hd,.ftw{position:relative;width:99%;aspect-ratio:2160/300;flex:none}
+    .hd,.ftw{position:relative;width:100%;aspect-ratio:2160/300;flex:none}
     .hd svg,.hd img,.ft svg,.ft img{position:absolute;inset:0;width:100%;height:100%;display:block}
     .ft{position:absolute;inset:0;opacity:0;transition:opacity 1s ease}
     .ft.on{opacity:1}
@@ -179,7 +179,7 @@ const ECB_VERSION = '1.3.1';
     .sc{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;opacity:0;transition:opacity .9s ease;pointer-events:none}
     .sc.on{opacity:1}
     .gold{border:calc(var(--u)*.35) solid #C9962E;border-radius:calc(var(--u)*1.6);box-shadow:0 calc(var(--u)*1.5) calc(var(--u)*6) rgba(0,0,0,.75);box-sizing:border-box;background:#0A0F1F}
-    .pw{position:absolute;top:calc(var(--u)*.6);bottom:calc(var(--u)*.6);left:.5%;right:.5%;overflow:hidden;background:#000}
+    .pw{position:absolute;top:calc(var(--u)*.3);bottom:calc(var(--u)*.3);left:0;right:0;overflow:hidden;background:#000}
     .pw img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity 1.4s ease}
     .pw img.on{opacity:1}
     .strip{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(180deg,rgba(10,15,31,.82),rgba(10,15,31,.95));border-top:calc(var(--u)*.3) solid #C9962E;box-shadow:0 calc(var(--u)*-.6) calc(var(--u)*2) rgba(0,0,0,.45)}
@@ -214,7 +214,7 @@ const ECB_VERSION = '1.3.1';
     .fill{height:100%;width:0;background:linear-gradient(90deg,#FFE7A3,#F2B640,#B9761A)}
     .tm{display:flex;justify-content:space-between;font-family:Oswald,sans-serif;color:#d6cfbf;font-size:calc(var(--u)*2.6);margin-top:calc(var(--u)*1)}
     .sc.game{justify-content:stretch}
-    .gwrap{position:absolute;top:calc(var(--u)*.6);bottom:calc(var(--u)*.6);left:.5%;right:.5%;overflow:hidden;background:#05070d;display:flex;flex-direction:column;align-items:stretch;justify-content:space-evenly;padding:calc(var(--u)*2) calc(var(--u)*4);box-sizing:border-box}
+    .gwrap{position:absolute;top:calc(var(--u)*.3);bottom:calc(var(--u)*.3);left:0;right:0;overflow:hidden;background:#05070d;display:flex;flex-direction:column;align-items:stretch;justify-content:space-evenly;padding:calc(var(--u)*2) calc(var(--u)*4);box-sizing:border-box}
     .gbg{position:absolute;inset:0;opacity:.55}
     .gwrap>*:not(.gbg):not(.gflash){position:relative}
     .gstat{align-self:center;display:flex;align-items:center;gap:calc(var(--u)*2);font-family:Oswald,sans-serif;font-weight:500;letter-spacing:.14em;text-transform:uppercase;font-size:calc(var(--u)*3.6);color:#0A0F1F;background:#F2B640;padding:calc(var(--u)*.8) calc(var(--u)*3.4);border-radius:99px;box-shadow:0 calc(var(--u)*.6) calc(var(--u)*2) rgba(0,0,0,.5)}
@@ -299,7 +299,7 @@ const ECB_VERSION = '1.3.1';
         rotate: false, holidays: true, show_recent: true, show_coming: true, load_fonts: true,
         header_image: null, footer_images: {}, holiday_options: {},
         game_watch_entity: null, game_final_minutes: 10, game_demo: false, game_flash: true,
-        tmdb_api_key: null,
+        tmdb_api_key: null, min_poster_width: 600,
       }, c);
       cfg.labels = Object.assign({}, DEFAULT_LABELS, c.labels || {});
       cfg.movies = list(c.movie_entity);
@@ -610,22 +610,35 @@ const ECB_VERSION = '1.3.1';
      *      or a public TMDB link (Radarr / Coming Soon)
      *    1 Home Assistant's Plex image relay (Plex items, by Plex id)
      *    2 TMDB, looked up by title and year (only when a tmdb_api_key is set)
-     * A movie with no working poster is skipped. */
-    _tryPoster(it, step, tried) {
+     * A poster narrower than min_poster_width counts as low resolution: the board keeps it in
+     * reserve and tries the next source, and shows the sharpest one it found if nothing better
+     * turns up. A movie with no working poster at all is skipped. */
+    _tryPoster(it, step, tried, spare) {
       tried = tried || {};
-      if (step > 2) { this._fails++; this._timer = setTimeout(() => this._next(), this._fails > 5 ? 10000 : 300); return; }
       const key = it.r ? 'r:' + it.r : 't:' + norm(it.t || '') + ':' + (it.y || '');
       this._good = this._good || {};
+      const use = (u) => { this._fails = 0; this._good[key] = u; it.u = u; if (this._mode === 'slides') this._show(it); };
+      if (step > 2) {
+        if (spare) { use(spare.u); return; }
+        this._fails++; this._timer = setTimeout(() => this._next(), this._fails > 5 ? 10000 : 300); return;
+      }
       const src = step < 0 ? Promise.resolve(this._good[key] || '') : this._posterFrom(it, step);
       src.then((u) => {
-        if (!u || tried[u]) { this._tryPoster(it, step + 1, tried); return; }
+        if (!u || tried[u]) { this._tryPoster(it, step + 1, tried, spare); return; }
         tried[u] = 1;
         const pre = new Image();
-        pre.onload = () => { this._fails = 0; this._good[key] = u; it.u = u; if (this._mode === 'slides') this._show(it); };
+        pre.onload = () => {
+          const min = Number(this._c.min_poster_width) || 0, w = pre.naturalWidth || 0;
+          // the remembered choice was already the best available, so it isn't checked again
+          if (step < 0 || !min || !w || w >= min) { use(u); return; }
+          if (step === 0) console.info('Easy Cinema Board: low-resolution poster (' + w + ' px wide) for ' + (it.t || it.r) + (it.y ? ' (' + it.y + ')' : '') + ', looking for a sharper one');
+          if (!spare || w > spare.w) spare = { u, w };
+          this._tryPoster(it, step + 1, tried, spare);
+        };
         pre.onerror = () => {
           if (this._good[key] === u) delete this._good[key];
           if (step === 1) this._unsign(it);
-          this._tryPoster(it, step + 1, tried);
+          this._tryPoster(it, step + 1, tried, spare);
         };
         pre.src = u;
       });
@@ -867,14 +880,14 @@ const ECB_VERSION = '1.3.1';
    * Options left at their defaults are removed from the YAML to keep it short.
    */
   const ED_DEFAULTS = {
-    feed: 'sensor.cinema_board_feed', slide_seconds: 20, music_grace_seconds: 30,
+    feed: 'sensor.cinema_board_feed', slide_seconds: 20, music_grace_seconds: 30, min_poster_width: 600,
     rotate: false, holidays: true, show_recent: true, show_coming: true, load_fonts: true,
     game_final_minutes: 10, game_flash: true, game_demo: false,
   };
   const ED_LABELS = {
     name_top: 'Top line', name_main: 'Big gold line', tmdb_api_key: 'TMDB API key (streaming posters and missing-poster backup)',
     movie_entity: 'Movie / TV players', music_entity: 'Music players', music_grace_seconds: 'Keep music on screen after it stops',
-    feed: 'Poster feed sensor', slide_seconds: 'Seconds per poster',
+    feed: 'Poster feed sensor', slide_seconds: 'Seconds per poster', min_poster_width: 'Replace posters narrower than',
     show_recent: 'Include Just Added posters', show_coming: 'Include Coming Soon posters', holidays: 'Show holiday footers',
     rotate: 'Rotate 90° (portrait monitor on a landscape streaming box)', load_fonts: 'Load the marquee fonts from Google Fonts',
     header_image: 'Header image',
@@ -896,6 +909,7 @@ const ECB_VERSION = '1.3.1';
     tmdb_api_key: 'Free from themoviedb.org (Settings \u2192 API). Looks up the real poster for whatever a streaming app is playing, and stands in for any library poster that won\u2019t load. Anyone who can edit this dashboard can see the key.',
     music_entity: 'Shown when no movie is playing, for example your Music Assistant speakers.',
     music_grace_seconds: 'So the board doesn’t jump back to posters between songs.',
+    min_poster_width: 'Low-resolution posters are swapped for TMDB\u2019s copy when it\u2019s sharper (needs a TMDB API key). 0 turns this off.',
     feed: 'Created by cinema-board-feed-plex.yaml (Plex) or cinema-board-feed.yaml (Radarr). See the README.',
     games: 'Game Day takes over while one of these teams is playing live. Needs the Team Tracker integration.',
     game_watch_entity: 'The TV in the room. Leave empty to show Game Day whenever the game is live.',
@@ -944,6 +958,7 @@ const ECB_VERSION = '1.3.1';
         { type: 'expandable', name: 'ecb_slides', flatten: true, title: 'Poster slideshow', icon: 'mdi:image-multiple-outline', schema: [
           { name: 'feed', selector: { entity: { domain: 'sensor' } } },
           { name: 'slide_seconds', selector: num(3, 600, 1, 's') },
+          { name: 'min_poster_width', selector: num(0, 2000, 50, 'px') },
           { name: 'show_recent', selector: { boolean: {} } },
           { name: 'show_coming', selector: { boolean: {} } },
         ] },

@@ -22,6 +22,13 @@ What that means for you:
 
 ---
 
+## What's new in 1.3.2
+
+- **Sharper posters.** `fetch_posters.sh` now saves Plex posters at up to 1000 × 1500 instead of stretching every one to 500 × 750, so good posters look better on big screens and small ones are no longer blown up into a grainy mess. The first refresh after updating re-downloads your saved posters once.
+- **Low-resolution posters get replaced.** If a poster is narrower than `min_poster_width` (600 px by default) and you've set `tmdb_api_key`, the board uses TMDB's copy instead. If TMDB has nothing better, the original is still shown, so no movie disappears. Set it to `0` to turn this off. The browser console lists the movies whose Plex poster is low resolution, in case you want to pick a better one in Plex.
+- **Posters line up with the marquee.** The header and footer now run the full width of the board, the gold frame sits right at their edge, and the thin dark border around each poster is gone, so the posters and the marquee are exactly the same width.
+- **Updating from 1.3.1 (Plex feed):** replace `/config/cinema-board/fetch_posters.sh` with the new one. Nothing else in your feed changes.
+
 ## What's new in 1.3.1
 
 - **Fix: Plex posters disappearing after a Home Assistant restart** (the board showed only Coming Soon). Home Assistant's Plex image relay only serves posters it has seen since its last restart, so after a restart every Plex poster failed. The Plex feed now saves each poster on your Home Assistant server with a small script, `fetch_posters.sh`, and the board shows those files. **If you use the Plex feed, update `cinema-board-feed-plex.yaml` and add the script.** See [Plex feed](#plex-feed). The Radarr feed isn't affected.
@@ -153,7 +160,7 @@ Don't use both: they create the same sensor.
 
 #### Plex feed
 
-Needs the **Plex** integration in Home Assistant and Easy Cinema Board 1.2 or newer (1.3.1 or newer recommended).
+Needs the **Plex** integration in Home Assistant and Easy Cinema Board 1.2 or newer (1.3.2 or newer recommended).
 
 1. In `secrets.yaml`, add your Plex token and Plex address (and your Radarr API key if you want Coming Soon):
    ```yaml
@@ -172,6 +179,8 @@ Needs the **Plex** integration in Home Assistant and Easy Cinema Board 1.2 or ne
 6. Check **Developer Tools → States** for `sensor.cinema_board_feed`. The movies under `available` and `recent` should each have a `p: /local/cinema-board/….jpg` poster path, and `/config/www/cinema-board/` should be filling with posters. A large first batch can take two or three refreshes (every 2 hours, or fire `cinema_board_refresh`); the board fills the gaps from Plex or TMDB meanwhile.
 
 Your Plex token stays in `secrets.yaml`. The sensor only holds titles, years, dates, Plex ids and poster paths on your own server.
+
+**Updating from 1.3.1?** Just replace `fetch_posters.sh`.
 
 **Updating from 1.2 / 1.3.0?** Do steps 1 (add `plex_url`), 2 and 5, and replace your feed with the new `cinema-board-feed-plex.yaml` (or add its `shell_command:` section, the new action after the "Just Added" call, and the new `available` / `recent` attributes to your copy).
 
@@ -294,6 +303,7 @@ labels:                                    # change any wording
 | `feed` | string | `sensor.cinema_board_feed` | Sensor with the `available`, `recent` and `coming` poster lists (from the Plex or Radarr feed file). |
 | `movie_entity` | string or list | none | Media player(s) for movies and TV. Plex, Jellyfin, Emby and Kodi players show whenever they play or pause. Other players (Cast, Apple TV...) show only while they report a video title. |
 | `tmdb_api_key` | string | none | TMDB API key (or Read Access Token) to look up posters for streaming apps by title, and to stand in for any slideshow poster that won't load. See [Streaming apps](#optional-streaming-apps-youtube-tv-netflix-and-more). |
+| `min_poster_width` | number | `600` | Slideshow posters narrower than this (in pixels) are replaced by TMDB's copy when it's sharper. Needs `tmdb_api_key`. `0` turns it off. |
 | `music_entity` | string or list | none | Media player(s) for music. Shown when no movie is playing. |
 | `slide_seconds` | number | `20` | Seconds per poster. |
 | `music_grace_seconds` | number | `30` | How long the music screen stays after music stops, so the board doesn't jump back to posters between songs. |
