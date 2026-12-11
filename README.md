@@ -22,6 +22,13 @@ What that means for you:
 
 ---
 
+## What's new in 1.3.3
+
+- **Now Playing gets the low-resolution check too.** When a Plex, Jellyfin, Emby or Kodi player sends a poster narrower than `min_poster_width` and you've set `tmdb_api_key`, the board swaps in TMDB's copy if it's sharper. The player's own poster shows first, so there's never a blank screen while it looks.
+- **Full-size TMDB posters.** Posters from TMDB (streaming Now Playing, missing or low-resolution posters, and Radarr's Coming Soon) now load at full size instead of 780 px wide.
+- **No mismatched posters for live TV.** Games, sports shows, news, weather and channel names (for example "College Football", "NBC Nightly News", "ESPN") no longer trigger a TMDB search, which could find an unrelated movie poster. They show the title card instead.
+- **Sharper album art on the music screen.** Album art narrower than `min_poster_width` is replaced by a 1200 × 1200 copy from Apple's iTunes catalog (or MusicBrainz / Cover Art Archive), the same way MA Easy Player does it. It's only used when the artist matches, and needs no key.
+
 ## What's new in 1.3.2
 
 - **Sharper posters.** `fetch_posters.sh` now saves Plex posters at up to 1000 × 1500 instead of stretching every one to 500 × 750, so good posters look better on big screens and small ones are no longer blown up into a grainy mess. The first refresh after updating re-downloads your saved posters once.
@@ -303,7 +310,7 @@ labels:                                    # change any wording
 | `feed` | string | `sensor.cinema_board_feed` | Sensor with the `available`, `recent` and `coming` poster lists (from the Plex or Radarr feed file). |
 | `movie_entity` | string or list | none | Media player(s) for movies and TV. Plex, Jellyfin, Emby and Kodi players show whenever they play or pause. Other players (Cast, Apple TV...) show only while they report a video title. |
 | `tmdb_api_key` | string | none | TMDB API key (or Read Access Token) to look up posters for streaming apps by title, and to stand in for any slideshow poster that won't load. See [Streaming apps](#optional-streaming-apps-youtube-tv-netflix-and-more). |
-| `min_poster_width` | number | `600` | Slideshow posters narrower than this (in pixels) are replaced by TMDB's copy when it's sharper. Needs `tmdb_api_key`. `0` turns it off. |
+| `min_poster_width` | number | `600` | Slideshow and Now Playing posters narrower than this (in pixels) are replaced by TMDB's copy when it's sharper (needs `tmdb_api_key`). Album art narrower than this is replaced by iTunes or MusicBrainz art when the artist matches (no key needed). `0` turns both off. |
 | `music_entity` | string or list | none | Media player(s) for music. Shown when no movie is playing. |
 | `slide_seconds` | number | `20` | Seconds per poster. |
 | `music_grace_seconds` | number | `30` | How long the music screen stays after music stops, so the board doesn't jump back to posters between songs. |

@@ -8,7 +8,7 @@
  * The marquee header and footers are drawn by the card from your theater name.
  * Built by a non-developer with help from Claude (Anthropic). Provided as-is under the MIT license.
  */
-const ECB_VERSION = '1.3.2';
+const ECB_VERSION = '1.3.3';
 
 (() => {
   if (customElements.get('easy-cinema-board')) return;
@@ -25,7 +25,61 @@ const ECB_VERSION = '1.3.2';
   const LIBRARY = ['plex', 'jellyfin', 'emby', 'kodi'];
   const NOT_VIDEO = ['music', 'podcast', 'app', 'image', 'playlist'];
   const norm = (s) => String(s || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '');
-  const TMDB_IMG = 'https://image.tmdb.org/t/p/w780';
+  const TMDB_IMG = 'https://image.tmdb.org/t/p/original';
+  // TMDB poster links saved by older versions (or sent by Radarr) ask for a smaller size: use the full-size poster.
+  const tmdbFull = (u) => String(u || '').replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)w\d+\//, '$1original/');
+  // Live TV titles that aren't a movie or show, so a TMDB search would only find an unrelated poster:
+  // games, sports shows and channels, news and weather. These show the title card instead.
+  const GENERIC_SPORT = /^(?:(?:ncaa|ncaaf|ncaab|college|nfl|nba|wnba|mlb|nhl|mls|nwsl|pga|lpga|liv golf|nascar|indycar|ufc|wwe|aew|f1|formula 1|premier league|serie a|la liga|bundesliga|uefa|fifa|champions league|world cup|olympics?|winter olympics|summer olympics|sec|acc|big ten|big 12|pac 12|march madness|final four|super bowl|world series|stanley cup|monday night|thursday night|sunday night|saturday night football)\b.*|.*\b(?:football|basketball|baseball|hockey|soccer|golf|tennis|boxing|wrestling|softball|volleyball|lacrosse|racing|motorsports?)(?: (?:game|games|live|tonight|countdown|championship|championships|playoffs?|bowl|night|primetime|today|central|highlights))?|sportscenter.*|.*\b(?:pregame|postgame|pre game|post game|halftime|kickoff|tip off|countdown|gameday|game day|highlights)\b.*|.+\s@\s.+)$/i;
+  const GENERIC_NEWS = /^(?:.*\bnews(?:\s+(?:at|tonight|live|now|today|this morning|this evening|\d).*)?|live|live:.*|breaking news.*|good morning america|the today show|today with .*|cbs mornings|cbs this morning|cbs evening news|nbc nightly news.*|abc world news tonight.*|world news tonight.*|meet the press|face the nation|this week with .*|fox (?:and|&) friends.*|morning joe|the five|the view|anderson cooper 360|ac360|cnn newsroom.*|cnn this morning|hannity|gutfeld!?|the ingraham angle|special report.*|the situation room.*|weather|.*\bweather\b.*|local news|press conference|.*\bdebate\b.*|election (?:night|day|coverage).*|.*\b(?:presidential|state of the union)\b.*)$/i;
+  const GENERIC_CHANNEL = /^(?:espn|espn2|espnu|espnews|fs1|fs2|fox sports 1|fox sports 2|sec network|acc network|big ten network|btn|nfl network|nfl redzone|redzone|nba tv|mlb network|nhl network|golf channel|tennis channel|cbs sports network|cnn|hln|fox news|fox news channel|fox business|msnbc|cnbc|newsnation|abc|cbs|nbc|fox|pbs|the weather channel|weather channel|c span|c span2|youtube tv)$/i;
+  const genericLive = (t) => { t = String(t || '').replace(/\s*\(\d{4}\)\s*$/, '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim(); return !!t && (GENERIC_SPORT.test(t) || GENERIC_NEWS.test(t) || GENERIC_CHANNEL.test(t)); };
+  /* Sharper album art, the same way MA Easy Player does it: when a song's art is narrower than
+   * min_poster_width, look the song up on Apple's iTunes Search (no key), then MusicBrainz / Cover Art
+   * Archive, and use that copy only when the artist matches. Results are kept per song. */
+  const ECB_ART = new Map();
+  const artNorm = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, '').replace(/&/g, 'and').replace(/^the\s+/, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const artFirst = (a) => String(a || '').split(/,|&|\/|\s+feat\.?\s+|\s+ft\.?\s+|\s+featuring\s+|\s+with\s+|\s+x\s+/i)[0].trim();
+  const artSame = (a, b) => { a = artNorm(a); b = artNorm(b); return !!a && !!b && (a === b || a.startsWith(b + ' ') || b.startsWith(a + ' ')); };
+  const artSize = (url) => new Promise((res) => {
+    const im = new Image(); let done = false;
+    const fin = (w) => { if (!done) { done = true; res(w); } };
+    im.onload = () => fin(im.naturalWidth || 0); im.onerror = () => fin(-1);
+    setTimeout(() => fin(-1), 8000); im.src = url;
+  });
+  const artItunes = async (artist, title) => {
+    const r = await fetch('https://itunes.apple.com/search?media=music&entity=song&limit=25&term=' + encodeURIComponent(artFirst(artist) + ' ' + artNorm(title)));
+    if (!r.ok) return null;
+    const list = ((await r.json()) || {}).results || [];
+    const t = artNorm(title);
+    const ok = list.filter((x) => x.artworkUrl100 && artSame(x.artistName, artFirst(artist)));
+    const exact = ok.filter((x) => artNorm(x.trackName) === t);
+    const cands = exact.length ? exact : ok.filter((x) => artNorm(x.trackName).startsWith(t) || t.startsWith(artNorm(x.trackName)));
+    /* Prefer the original album: skip greatest-hits, live and soundtrack albums when another copy exists, then take the earliest release. */
+    const comp = (x) => /\b(greatest|essential|best of|hits|collection|anthology|gold|definitive|ultimate|live|soundtrack|karaoke|tribute|now that|playlist|years|edition 2)\b/i.test(x.collectionName || '') || x.collectionArtistName === 'Various Artists' ? 1 : 0;
+    cands.sort((a, b) => comp(a) - comp(b) || String(a.releaseDate || '9').localeCompare(String(b.releaseDate || '9')));
+    const hit = cands[0];
+    return hit ? hit.artworkUrl100.replace(/\/\d+x\d+(bb)?\.(jpg|png)$/i, '/1200x1200bb.jpg') : null;
+  };
+  const artMusicBrainz = async (artist, title) => {
+    const q = 'recording:"' + artNorm(title).replace(/"/g, '') + '" AND artist:"' + artFirst(artist).replace(/"/g, '') + '"';
+    const r = await fetch('https://musicbrainz.org/ws/2/recording?fmt=json&limit=5&query=' + encodeURIComponent(q));
+    if (!r.ok) return null;
+    const recs = ((await r.json()) || {}).recordings || [];
+    for (const rec of recs) {
+      const who = (rec['artist-credit'] || []).map((c) => c.name).join(' ');
+      if (!artSame(who, artFirst(artist)) && !artSame(artFirst(who), artFirst(artist))) continue;
+      const rels = (rec.releases || []).filter((x) => x.status !== 'Bootleg' && !(((x['release-group'] || {})['secondary-types']) || []).some((y) => /compilation|live|soundtrack/i.test(y)));
+      rels.sort((a, b) => (((b['release-group'] || {})['primary-type'] === 'Album') - ((a['release-group'] || {})['primary-type'] === 'Album')));
+      for (const rel of rels.slice(0, 3)) {
+        const url = 'https://coverartarchive.org/release/' + rel.id + '/front-1200';
+        if ((await artSize(url)) > 0) return url;
+      }
+    }
+    return null;
+  };
+
   // theater_name -> [top line, big gold line]. A string puts its last word on the big line;
   // a list of two strings sets the split exactly.
   const splitName = (n) => {
@@ -645,7 +699,7 @@ const ECB_VERSION = '1.3.2';
     }
 
     _posterFrom(it, step) {
-      if (step === 0) return Promise.resolve(it.p || '');
+      if (step === 0) return Promise.resolve(tmdbFull(it.p));
       if (step === 1) return this._plexPoster(it);
       if (step === 2) return this._tmdbMovie(it);
       return Promise.resolve('');
@@ -751,9 +805,32 @@ const ECB_VERSION = '1.3.2';
         if (!u) e.mimg.removeAttribute('src');
         this._bg(u || '');
       };
-      if (lib && own) { usePic(own); return; }
       const want = this._mkey;
+      if (lib && own) {
+        // A library poster narrower than min_poster_width is swapped for TMDB's copy when it's sharper.
+        const min = Number(this._c.min_poster_width) || 0;
+        if (!min || !this._c.tmdb_api_key) { usePic(own); return; }
+        const pre = new Image();
+        pre.onerror = () => { if (this._mkey === want) usePic(own); };
+        pre.onload = () => {
+          const w = pre.naturalWidth || 0;
+          if (this._mkey !== want) return;
+          if (!w || w >= min) { usePic(own); return; }
+          console.info('Easy Cinema Board: low-resolution Now Playing poster (' + w + ' px wide) for ' + (a.media_series_title || a.media_title || '') + ', looking for a sharper one');
+          usePic(own);
+          this._tmdb(a).then((u) => {
+            if (!u || this._mkey !== want) return;
+            const t = new Image();
+            t.onload = () => { if (this._mkey === want && (t.naturalWidth || 0) > w) usePic(u); };
+            t.src = u;
+          });
+        };
+        pre.src = own;
+        return;
+      }
       if (!this._c.tmdb_api_key) { usePic(own); return; }
+      // a game, a sports show, the news or a channel name: no poster lookup, show the title card
+      if (genericLive(a.media_series_title) || genericLive(a.media_title)) { usePic(''); return; }
       this._tmdb(a).then((u) => { if (this._mkey === want) usePic(u || own); });
     }
 
@@ -764,7 +841,7 @@ const ECB_VERSION = '1.3.2';
       if (!this._c.tmdb_api_key || !t) return Promise.resolve('');
       const ck = 'movie:' + norm(t) + ':' + y;
       this._tm = this._tm || (() => { try { return JSON.parse(localStorage.getItem('ecb-tmdb') || '{}'); } catch (e) { return {}; } })();
-      if (ck in this._tm) return Promise.resolve(this._tm[ck]);
+      if (ck in this._tm) return Promise.resolve(tmdbFull(this._tm[ck]));
       const key = String(this._c.tmdb_api_key).trim();
       const bearer = key.length > 40;
       const url = 'https://api.themoviedb.org/3/search/movie?include_adult=false&query=' + encodeURIComponent(t) + (y ? '&year=' + encodeURIComponent(y) : '') + (bearer ? '' : '&api_key=' + encodeURIComponent(key));
@@ -796,7 +873,7 @@ const ECB_VERSION = '1.3.2';
       if (!q.t) return Promise.resolve('');
       const ck = (q.tv ? 'tv:' : 'any:') + norm(q.t) + ':' + q.year;
       this._tm = this._tm || (() => { try { return JSON.parse(localStorage.getItem('ecb-tmdb') || '{}'); } catch (e) { return {}; } })();
-      if (ck in this._tm) return Promise.resolve(this._tm[ck]);
+      if (ck in this._tm) return Promise.resolve(tmdbFull(this._tm[ck]));
       const key = String(this._c.tmdb_api_key).trim();
       const bearer = key.length > 40; // a TMDB "read access token" instead of the short API key
       const url = 'https://api.themoviedb.org/3/search/' + (q.tv ? 'tv' : 'multi') + '?include_adult=false&query=' + encodeURIComponent(q.t) + (bearer ? '' : '&api_key=' + encodeURIComponent(key));
@@ -826,11 +903,45 @@ const ECB_VERSION = '1.3.2';
       e.ut.classList.toggle('long', title.length > 32);
       e.ua.textContent = a.media_artist || '';
       e.ual.textContent = a.media_album_name || '';
-      const pic = a.entity_picture || '';
+      const own = a.entity_picture || '';
+      const pic = this._artFor(own, a.media_title, a.media_artist);
       if (pic) { e.awrap.classList.remove('noart'); if (e.aimg.getAttribute('src') !== pic) e.aimg.src = pic; }
       else { e.awrap.classList.add('noart'); e.aimg.removeAttribute('src'); }
       e.awrap.classList.toggle('paused', !s || s.state !== 'playing');
       this._bg(pic);
+    }
+
+    /* The sharper copy of this song's art if one was found; otherwise the original (and start a check). */
+    _artFor(pic, title, artist) {
+      const min = Number(this._c.min_poster_width) || 0;
+      if (!pic || !min || !title || !artist) return pic;
+      const key = pic + '|' + title + '|' + artist;
+      const c = ECB_ART.get(key);
+      if (c && c.url) return c.url;
+      if (!c) { ECB_ART.set(key, { busy: true }); this._checkArt(key, pic, title, artist, min); }
+      return pic;
+    }
+
+    async _checkArt(key, pic, title, artist, min) {
+      let url = null;
+      try {
+        const w = await artSize(new URL(pic, location.href).href);
+        if (w > 0 && w < min) {
+          const tries = [[artist, title]];
+          const m = String(title).match(/^(.+?)\s+-\s+(.+)$/);   // some stations send "Artist - Title"
+          if (m) tries.push([m[1], m[2]]);
+          for (const [ar, ti] of tries) {
+            for (const find of [artItunes, artMusicBrainz]) {
+              let u = null; try { u = await find(ar, ti); } catch (e) { /* try the next source */ }
+              if (u && (await artSize(u)) > w) { url = u; break; }
+            }
+            if (url) break;
+          }
+          console.info('Easy Cinema Board: ' + (url ? 'sharper album art used' : 'low-resolution album art, no better copy found') + ' for "' + title + '" by ' + artist + ' (' + w + ' px)');
+        }
+      } catch (e) { /* keep the original */ }
+      ECB_ART.set(key, url ? { url } : { none: true });
+      if (url) { this._ukey = null; if (this._mode === 'music') this._renderMusic(); }
     }
 
     // ---------- progress ----------
@@ -909,7 +1020,7 @@ const ECB_VERSION = '1.3.2';
     tmdb_api_key: 'Free from themoviedb.org (Settings \u2192 API). Looks up the real poster for whatever a streaming app is playing, and stands in for any library poster that won\u2019t load. Anyone who can edit this dashboard can see the key.',
     music_entity: 'Shown when no movie is playing, for example your Music Assistant speakers.',
     music_grace_seconds: 'So the board doesn’t jump back to posters between songs.',
-    min_poster_width: 'Low-resolution posters are swapped for TMDB\u2019s copy when it\u2019s sharper (needs a TMDB API key). 0 turns this off.',
+    min_poster_width: 'Low-resolution posters (slideshow and Now Playing) are swapped for TMDB\u2019s copy when it\u2019s sharper (needs a TMDB API key), and small album art for iTunes or MusicBrainz art when the artist matches. 0 turns this off.',
     feed: 'Created by cinema-board-feed-plex.yaml (Plex) or cinema-board-feed.yaml (Radarr). See the README.',
     games: 'Game Day takes over while one of these teams is playing live. Needs the Team Tracker integration.',
     game_watch_entity: 'The TV in the room. Leave empty to show Game Day whenever the game is live.',
